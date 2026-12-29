@@ -17,6 +17,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - `:overlay` : bulle flottante (voir [overlay/README.md](overlay/README.md))
 - `:url-validator` : validation des liens TikTok, sans réseau
 - `:media-policy` : contrôle local des métadonnées (format, taille, durée, dimensions) avant aperçu/partage
+- `:video-metadata` : lecture Android des métadonnées du fichier sélectionné, via ContentResolver et MediaMetadataRetriever
 
 ## Import et limites
 Les vidéos proviennent du Photo Picker/SAF du téléphone. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes ; les limites peuvent être ajustées. Il refuse les tailles ou MIME inconnus au lieu de contourner le contrôle.
@@ -28,3 +29,6 @@ Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping no
 
 ## Statut
 Le module de politique média est ajouté au build et à la suite de tests JVM. L'appel depuis l'écran d'import et la validation réelle d'un URI restent à intégrer ; le module ne remplace pas Android MediaMetadataRetriever / ContentResolver.
+
+## Import vidéo validé
+Le sélecteur Android OpenDocument garde l'accès au fichier quand le fournisseur le permet. Avant de l'afficher ou de le partager, l'application lit ses métadonnées puis applique la politique locale. Les fichiers inconnus, non lisibles, au format non pris en charge, trop lourds ou trop longs sont refusés avec un message utilisateur. Le contrôle ne scanne pas les fichiers contre les malwares et ne vérifie pas les droits de republication.
