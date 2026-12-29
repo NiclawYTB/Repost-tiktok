@@ -1,5 +1,7 @@
 package com.reposttiktok.core.media
 
+import java.util.Locale
+
 /**
  * Validates metadata for a user-selected local video before preview/share.
  *
@@ -20,7 +22,7 @@ class LocalMediaPolicy(
 
     fun validate(media: LocalVideoFacts): Decision {
         if (media.mimeType.isNullOrBlank()) return Decision.Rejected(Reason.MIME_UNKNOWN)
-        val mime = media.mimeType.substringBefore(';').trim().lowercase()
+        val mime = media.mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
         if (mime !in allowedMimeTypes) return Decision.Rejected(Reason.UNSUPPORTED_FORMAT)
         if (media.sizeBytes == null) return Decision.Rejected(Reason.SIZE_UNKNOWN)
         if (media.sizeBytes <= 0) return Decision.Rejected(Reason.EMPTY_FILE)
