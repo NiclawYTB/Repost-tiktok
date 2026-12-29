@@ -11,7 +11,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - Android SDK 35
 - `./gradlew test :app:assembleDebug`
 - Chaque push lance aussi ce build sur GitHub Actions ; l'APK debug est dans les artefacts du run.
-- Release : le workflow manuel « Release APK » dépose un APK **non signé** dans une release brouillon. Le signer ensuite en local avec `zipalign` puis `apksigner`. Ne jamais commiter la clé.
+- Release : le même run contient aussi `repost-tiktok-release-unsigned`, à signer en local avec `apksigner`. Ne jamais commiter la clé.
 
 ## Modules
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok
@@ -19,19 +19,20 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - `:url-validator` : validation des liens TikTok, sans réseau
 - `:media-policy` : contrôle local des métadonnées (format, taille, durée, dimensions) avant aperçu/partage
 - `:video-metadata` : lecture Android des métadonnées du fichier sélectionné, via ContentResolver et MediaMetadataRetriever
-- `:link-resolver` : validation/identification d’un lien vidéo TikTok et orchestration de fournisseurs autorisés (pas encore un extracteur opérationnel)
+- `:link-resolver` : import d'une vidéo publique depuis son lien (voir [modules/link-resolver/README.md](modules/link-resolver/README.md))
 
 ## Import et limites
-Les vidéos proviennent du Photo Picker/SAF du téléphone. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes ; les limites peuvent être ajustées. Il refuse les tailles ou MIME inconnus au lieu de contourner le contrôle.
-Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping non officiel. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser.
+Les vidéos viennent du téléphone ou d'un lien TikTok public. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes. Il refuse les tailles ou formats inconnus.
+L'import par lien lit la page publique, sans compte ni contournement : TikTok peut le refuser à tout moment. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser ; l'appli demande de le confirmer à chaque import.
 
 ## Autorisations
+- Internet : utilisé uniquement pour l'import par lien.
 - Superposition (`SYSTEM_ALERT_WINDOW`) : demandée quand tu actives la bulle.
 - Notifications : la bulle tourne en service de premier plan, avec une notification pour la masquer.
 
 ## Limites
 - L'historique indique « Préparé » après l'ouverture du partage : Android ne dit pas si la publication a abouti.
-- Pas encore pris en compte : « À l'ouverture », « Import vidéo » et « Nettoyer les fichiers temporaires ».
+- Pas encore pris en compte : « À l'ouverture » et « Import vidéo ».
 
 ## Import vidéo validé
 Le sélecteur Android OpenDocument garde l'accès au fichier quand le fournisseur le permet. Avant de l'afficher ou de le partager, l'application lit ses métadonnées puis applique la politique locale. Les fichiers inconnus, non lisibles, au format non pris en charge, trop lourds ou trop longs sont refusés avec un message utilisateur. Le contrôle ne scanne pas les fichiers contre les malwares et ne vérifie pas les droits de republication.

@@ -1,19 +1,13 @@
-# TikTok link resolver
+# Import depuis un lien TikTok
 
-This JVM module validates a TikTok video URL, extracts its public video ID, and coordinates
-injected media providers. It returns a direct HTTPS media URL only after a provider reports
-that it is available. It exposes explicit failure states for invalid links, unavailable/private
-media, authentication and rate limits.
+1. Valide le lien, puis suit au plus 5 redirections, toutes en HTTPS vers TikTok.
+2. Lit la page publique de la vidéo et les données JSON qu'elle contient.
+3. Télécharge le fichier depuis un hôte TikTok connu, avec une limite de taille.
 
-The public project [Archimetrix/Ultimate-Downloader](https://github.com/Archimetrix/Ultimate-Downloader)
-was reviewed as a reference for its resolver/fallback architecture (page metadata, item ID,
-multiple media candidates and session-aware failure handling). Its implementation has not
-been copied. No license file was found in the upstream repository, so its code is not treated
-as reusable source.
+Volontairement absent : connexion TikTok, cookies du navigateur, API internes, contournement des vérifications anti-robot et des limites de débit. Si TikTok refuse, l'erreur est affichée et l'utilisateur importe son fichier.
 
-The Android app must not reverse-engineer private endpoints, reuse browser cookies, bypass
-anti-bot controls, or evade rate limits. A concrete provider must use an authorized source or
-user-selected file and be separately integrated into the UI/download flow. This is a tested
-integration seam, not yet an operational TikTok downloader.
+Le fichier lu est celui du lecteur web. L'appli demande de confirmer les droits sur la vidéo avant chaque import.
 
-Test: `./gradlew :link-resolver:test`
+Adapté de Ultimate Downloader (Apache-2.0), voir [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
+
+Test : `./gradlew :link-resolver:test`

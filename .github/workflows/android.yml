@@ -14,8 +14,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: ./gradlew test :app:assembleDebug --stacktrace
+      - run: ./gradlew test :app:assembleDebug :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: repost-tiktok-debug
           path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repost-tiktok-release-unsigned
+          path: app/build/outputs/apk/release/*.apk

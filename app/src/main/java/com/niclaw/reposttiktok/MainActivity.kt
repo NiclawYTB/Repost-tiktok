@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings as AndroidSettings
 import android.content.Context
+import android.webkit.WebSettings
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -35,7 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
 import com.niclaw.reposttiktok.core.caption.HashtagComposer
@@ -54,19 +57,80 @@ import com.reposttiktok.core.media.MetadataResult
 import com.reposttiktok.core.media.LocalMediaPolicy
 import com.reposttiktok.core.media.LocalVideoFacts
 import com.reposttiktok.core.media.Decision
+import com.reposttiktok.core.media.MetadataError
 import com.reposttiktok.core.media.Reason
+import com.reposttiktok.core.link.LinkError
+import com.reposttiktok.core.link.LinkException
+import com.reposttiktok.core.link.TikTokVideoSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.update
 import dev.reposttiktok.overlay.FloatingBubbleService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.util.Locale
 
-data class DraftUiState(val videoUri: Uri? = null, val metadata: VideoMetadata? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null, val link: String = "", val validLink: String? = null, val linkError: String? = null, val linkReceived: Boolean = false)
+data class DraftUiState(val videoUri: Uri? = null, val metadata: VideoMetadata? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null, val link: String = "", val validLink: String? = null, val linkError: String? = null, val linkReceived: Boolean = false, val linkImporting: Boolean = false, val linkProgress: Float? = null, val linkImported: Boolean = false)
 
 class RepostViewModel : ViewModel() {
  private val _state = MutableStateFlow(DraftUiState()); val state = _state.asStateFlow()
  fun selectVideo(uri: Uri, metadata: VideoMetadata) { _state.value = _state.value.copy(videoUri = uri, metadata = metadata, notice = null) }
  fun clearVideo(notice: String) { _state.value = _state.value.copy(videoUri = null, metadata = null, notice = notice) }
+ private val policy = LocalMediaPolicy(); private var importJob: Job? = null
+ fun importFile(c: Context, uri: Uri) { cancelImport(); importJob = viewModelScope.launch { check(c, uri) } }
+ /** Every video goes through this check, whether picked on the phone or imported from a link. */
+ private suspend fun check(c: Context, uri: Uri): Boolean {
+  clearVideo("Analyse de la vidéo…")
+  val error = when (val result = VideoMetadataReader(c).read(uri)) {
+   is MetadataResult.Ready -> {
+    val info = result.metadata
+    when (val decision = policy.validate(LocalVideoFacts(info.mimeType, info.sizeBytes, info.durationMs, info.displayWidth, info.displayHeight))) {
+     Decision.Accepted -> { selectVideo(uri, info); return true }
+     is Decision.Rejected -> mediaReasonMessage(decision.reason)
+    }
+   }
+   is MetadataResult.Error -> metadataMessage(result.reason)
+  }
+  setNotice(error); return false
+ }
+ fun importLink(c: Context, cleanup: Boolean) {
+  val link = _state.value.validLink ?: return
+  cancelImport()
+  importJob = viewModelScope.launch {
+   _state.value = _state.value.copy(linkImporting = true, linkProgress = null, linkError = null)
+   try {
+    val agent = runCatching { WebSettings.getDefaultUserAgent(c) }.getOrNull()
+    val file = withContext(Dispatchers.IO) {
+     val folder = File(c.cacheDir, "imports").apply { mkdirs() }
+     // Recent files stay: TikTok may still be reading the last shared one.
+     if (cleanup) folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.delete() }
+     val source = TikTokVideoSource(agent)
+     val video = source.resolve(link)
+     File(folder, video.fileName).also { target ->
+      var shown = -1
+      source.download(video, target, LocalMediaPolicy.DEFAULT_MAX_SIZE_BYTES) { done, total ->
+       ensureActive()
+       val percent = if (total > 0) (done * 100 / total).toInt() else -1
+       if (percent != shown) { shown = percent; _state.update { it.copy(linkProgress = percent / 100f) } }
+      }
+     }
+    }
+    if (check(c, FileProvider.getUriForFile(c, c.packageName + ".files", file))) _state.value = _state.value.copy(linkImported = true)
+   } catch (e: LinkException) {
+    _state.value = _state.value.copy(linkError = importMessage(e.error))
+   } finally {
+    // A newer import owns the progress display once this one has been cancelled.
+    if (isActive) _state.value = _state.value.copy(linkImporting = false, linkProgress = null)
+   }
+  }
+ }
+ fun cancelImport() { importJob?.cancel(); _state.value = _state.value.copy(linkImporting = false, linkProgress = null) }
+ fun importHandled() { _state.value = _state.value.copy(linkImported = false) }
  fun setCaption(v: String) { _state.value = _state.value.copy(caption = v) }
  fun setHashtags(v: String) { _state.value = _state.value.copy(hashtags = v) }
  fun setNotice(v: String?) { _state.value = _state.value.copy(notice = v) }
@@ -84,7 +148,7 @@ class RepostViewModel : ViewModel() {
   val hashtags = if (append) "" else if (tagsChanged) new.hashtags.filter { it.enabled }.joinToString(" ") { it.text } else draft.hashtags
   _state.value = draft.copy(caption = caption, hashtags = hashtags)
  }
- fun setLink(v: String) { _state.value = _state.value.copy(link = v, validLink = null, linkError = null) }
+ fun setLink(v: String) { if (_state.value.linkImporting) cancelImport(); _state.value = _state.value.copy(link = v, validLink = null, linkError = null) }
  fun checkLink() {
   _state.value = when (val r = TikTokUrlValidator.validate(_state.value.link)) {
    is TikTokUrlValidator.Result.Valid -> _state.value.copy(validLink = r.normalized, linkError = null)
@@ -102,6 +166,24 @@ class RepostViewModel : ViewModel() {
   try { c.startActivity(Intent.createChooser(intent, "Continuer le partage")); record(entry); setNotice("Partage ouvert. Termine et confirme la publication dans TikTok.") }
   catch (_: Exception) { val error = "Aucune application compatible pour partager cette vidéo."; record(entry.copy(status = OperationStatus.FAILED, errorMessage = error)); setNotice(error) }
  }
+}
+private const val DAY_MS = 86_400_000L
+private fun importMessage(error: LinkError) = when (error) {
+ LinkError.INVALID_LINK -> "Lien invalide."
+ LinkError.UNAVAILABLE -> "Cette vidéo n'existe pas ou a été supprimée."
+ LinkError.PRIVATE -> "Cette vidéo est privée."
+ LinkError.LOGIN_REQUIRED -> "TikTok demande une connexion pour cette vidéo. Importe plutôt le fichier depuis ton téléphone."
+ LinkError.PHOTO_POST -> "Ce post contient des photos, pas une vidéo."
+ LinkError.RATE_LIMITED -> "TikTok reçoit trop de demandes. Réessaie plus tard."
+ LinkError.REFUSED, LinkError.NO_VIDEO_DATA -> "TikTok n'a pas donné accès à la vidéo. Importe plutôt le fichier depuis ton téléphone."
+ LinkError.TOO_LARGE -> "La vidéo dépasse la limite de 1 Gio."
+ LinkError.NETWORK -> "Problème de connexion. Vérifie internet et réessaie."
+}
+private fun metadataMessage(error: MetadataError) = when (error) {
+ MetadataError.UNSUPPORTED_URI_SCHEME -> "Source de fichier non prise en charge."
+ MetadataError.ACCESS_DENIED -> "Accès au fichier refusé. Sélectionne-le à nouveau."
+ MetadataError.MISSING_OR_INVALID_METADATA -> "Les métadonnées de cette vidéo sont incomplètes."
+ MetadataError.UNREADABLE_OR_UNSUPPORTED_MEDIA -> "Impossible de lire cette vidéo ou son format est incompatible."
 }
 private fun mediaReasonMessage(reason: Reason) = when (reason) {
  Reason.MIME_UNKNOWN -> "Format vidéo inconnu : sélectionne un fichier vidéo standard."
@@ -171,34 +253,10 @@ class MainActivity : ComponentActivity() {
   else if (AndroidSettings.canDrawOverlays(c)) askThenEnable()
   else overlayPermission.launch(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}")))
  }
- val scope = rememberCoroutineScope()
- val metadataReader = remember(c) { VideoMetadataReader(c) }
- val mediaPolicy = remember { LocalMediaPolicy() }
  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
   if (uri != null) {
    runCatching { c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-   scope.launch {
-    vm.clearVideo("Analyse de la vidéo…")
-    val metadataResult = runCatching { metadataReader.read(uri) }.getOrElse {
-     vm.setNotice("Une erreur inattendue empêche de lire cette vidéo. Réessaie avec un autre fichier.")
-     return@launch
-    }
-    when (val result = metadataResult) {
-     is MetadataResult.Ready -> when (val decision = mediaPolicy.validate(
-      LocalVideoFacts(result.metadata.mimeType, result.metadata.sizeBytes, result.metadata.durationMs,
-       result.metadata.displayWidth, result.metadata.displayHeight)
-     )) {
-      Decision.Accepted -> vm.selectVideo(uri, result.metadata)
-      is Decision.Rejected -> vm.setNotice(mediaReasonMessage(decision.reason))
-     }
-     is MetadataResult.Error -> vm.setNotice(when (result.reason) {
-      com.reposttiktok.core.media.MetadataError.UNSUPPORTED_URI_SCHEME -> "Source de fichier non prise en charge."
-      com.reposttiktok.core.media.MetadataError.ACCESS_DENIED -> "Accès au fichier refusé. Sélectionne-le à nouveau."
-      com.reposttiktok.core.media.MetadataError.MISSING_OR_INVALID_METADATA -> "Les métadonnées de cette vidéo sont incomplètes."
-      com.reposttiktok.core.media.MetadataError.UNREADABLE_OR_UNSUPPORTED_MEDIA -> "Impossible de lire cette vidéo ou son format est incompatible."
-     })
-    }
-   }
+   vm.importFile(c.applicationContext, uri)
   }
  }
  MaterialTheme(colorScheme = if (settings.darkTheme) DarkColors else LightColors) {
@@ -208,7 +266,7 @@ class MainActivity : ComponentActivity() {
    NavigationBarItem(selected = route == "history", onClick = { nav.navigate("history") { launchSingleTop = true } }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Historique") })
    NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
-   composable("home") { Home(s, vm, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
+   composable("home") { Home(s, vm, { vm.importLink(c.applicationContext, settings.cleanupTemporaryFiles) }, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
    composable("preview") { Preview(s, { picker.launch(arrayOf("video/*")) }, { nav.navigate("caption") }) }
    composable("caption") { Caption(s, vm, settings.hashtagInsertionMode == HashtagInsertionMode.SEPARATE_EDITABLE_SECTION, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
@@ -216,10 +274,11 @@ class MainActivity : ComponentActivity() {
   }
    // Declared after NavHost: the graph must exist before navigating to a link sent by the bubble.
    LaunchedEffect(s.linkReceived) { if (s.linkReceived) { nav.navigate("home") { launchSingleTop = true }; vm.linkHandled() } }
+   LaunchedEffect(s.linkImported) { if (s.linkImported) { nav.navigate("preview") { launchSingleTop = true }; vm.importHandled() } }
   }
  }
 }
-@Composable private fun Home(s: DraftUiState, vm: RepostViewModel, import: () -> Unit, preview: () -> Unit, caption: () -> Unit) {
+@Composable private fun Home(s: DraftUiState, vm: RepostViewModel, importLink: () -> Unit, import: () -> Unit, preview: () -> Unit, caption: () -> Unit) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
   Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("REPOST", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold); Text("TikTok Studio", fontSize = 29.sp, fontWeight = FontWeight.Bold); Text("Prépare ta prochaine vidéo.", color = MaterialTheme.colorScheme.onSurfaceVariant) }; Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp)) }
   Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -227,20 +286,27 @@ class MainActivity : ComponentActivity() {
    Button(onClick = import, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Icon(Icons.Default.VideoLibrary, null); Spacer(Modifier.width(10.dp)); Text("Importer une vidéo") }
    if (s.videoUri != null) OutlinedButton(onClick = preview, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PlayCircle, null); Spacer(Modifier.width(8.dp)); Text("Prévisualiser la vidéo") }
   } }
-  LinkCard(s, vm)
+  LinkCard(s, vm, importLink)
   Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("En 3 étapes", fontWeight = FontWeight.Bold); Step("01", "Importe ta vidéo"); Step("02", "Ajoute ta légende & tes tags"); Step("03", "Ouvre TikTok pour finaliser le post"); Text("La publication reste sous ton contrôle.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) } }
   OutlinedButton(onClick = caption, modifier = Modifier.fillMaxWidth()) { Text("Préparer la légende", color = MaterialTheme.colorScheme.primary); Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.primary) }; s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
-@Composable private fun LinkCard(s: DraftUiState, vm: RepostViewModel) {
- val uriHandler = LocalUriHandler.current
+@Composable private fun LinkCard(s: DraftUiState, vm: RepostViewModel, importLink: () -> Unit) {
+ val uriHandler = LocalUriHandler.current; var allowed by remember(s.validLink) { mutableStateOf(false) }
  Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
   Text("Lien TikTok", fontWeight = FontWeight.Bold)
   OutlinedTextField(value = s.link, onValueChange = vm::setLink, label = { Text("Colle un lien TikTok") }, singleLine = true, isError = s.linkError != null, supportingText = s.linkError?.let { e -> { Text(e) } }, modifier = Modifier.fillMaxWidth(), colors = fields())
   OutlinedButton(onClick = vm::checkLink, modifier = Modifier.fillMaxWidth()) { Text("Vérifier le lien") }
   s.validLink?.let { url ->
-   Text("Lien valide : $url", color = MaterialTheme.colorScheme.primary)
-   Text("L'import direct depuis un lien n'est pas disponible. Ouvre la vidéo dans TikTok, puis importe ton fichier depuis le téléphone. Ne republie que tes vidéos ou celles que tu as le droit de réutiliser.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+   Text("Lien valide : $url", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+   if (s.linkImporting) {
+    val progress = s.linkProgress
+    if (progress != null && progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+    TextButton(onClick = vm::cancelImport) { Text("Annuler") }
+   } else {
+    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(allowed, { allowed = it }); Text("C'est ma vidéo, ou j'ai l'autorisation de la republier.", fontSize = 13.sp) }
+    Button(onClick = importLink, enabled = allowed, modifier = Modifier.fillMaxWidth()) { Text("Importer la vidéo") }
+   }
    TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("Ouvrir dans TikTok") }
   }
  } }
