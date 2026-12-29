@@ -7,4 +7,4 @@ Validates URL syntax and host only. It does not download media, follow redirects
 - Rejects lookalike domains, IP literals, malformed, empty, control-character, and overlong input.
 - Returns normalized URL and structured error reasons.
 
-Files are dependency-free Kotlin/JVM; tests use JUnit 4. Adapt package/module path when the Android project is consolidated. No Gradle build was possible on this branch because no build files are present.
+Gradle module `:url-validator`, dependency-free Kotlin/JVM, used by `:app` and `:overlay`. Tests use JUnit 4: `./gradlew :url-validator:test`.

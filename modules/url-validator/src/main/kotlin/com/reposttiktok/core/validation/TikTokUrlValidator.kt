@@ -24,7 +24,12 @@ object TikTokUrlValidator {
         if (host.startsWith("[") || host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return Result.Invalid(Reason.IP_ADDRESS_NOT_ALLOWED)
         if (uri.port != -1 && uri.port != 443) return Result.Invalid(Reason.PORT_NOT_ALLOWED)
         if (host != ROOT_HOST && !host.endsWith(".$ROOT_HOST")) return Result.Invalid(Reason.HOST_NOT_ALLOWED)
-        val normalized = URI("https", null, host, -1, uri.rawPath?.ifEmpty { "/" } ?: "/", uri.rawQuery, uri.rawFragment).toASCIIString()
+        // Built from the raw parts: URI's multi-argument constructor would escape "%" a second time.
+        val normalized = URI(buildString {
+            append("https://").append(host).append(uri.rawPath?.ifEmpty { "/" } ?: "/")
+            uri.rawQuery?.let { append('?').append(it) }
+            uri.rawFragment?.let { append('#').append(it) }
+        }).toASCIIString()
         return Result.Valid(raw, normalized, host)
     }
 }

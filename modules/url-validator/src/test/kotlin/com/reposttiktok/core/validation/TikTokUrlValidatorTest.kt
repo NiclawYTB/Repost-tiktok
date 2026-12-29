@@ -22,6 +22,10 @@ class TikTokUrlValidatorTest {
         assertEquals(TikTokUrlValidator.Reason.TOO_LONG,(TikTokUrlValidator.validate("https://tiktok.com/"+"x".repeat(2050)) as TikTokUrlValidator.Result.Invalid).reason)
         assertEquals(TikTokUrlValidator.Reason.CONTROL_CHARACTER,(TikTokUrlValidator.validate("https://tiktok.com/\nvideo") as TikTokUrlValidator.Result.Invalid).reason)
     }
+    @Test fun keepsExistingPercentEncoding() {
+        val url = "https://www.tiktok.com/@a/video/1?q=caf%C3%A9#t%20x"
+        assertEquals(url, (TikTokUrlValidator.validate(url) as TikTokUrlValidator.Result.Valid).normalized)
+    }
     @Test fun normalizesCase() {
         val r=TikTokUrlValidator.validate("HTTPS://WWW.TIKTOK.COM/@a/video/1")
         assertTrue(r is TikTokUrlValidator.Result.Valid)
