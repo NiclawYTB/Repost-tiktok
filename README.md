@@ -18,6 +18,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - `:url-validator` : validation des liens TikTok, sans réseau
 - `:media-policy` : contrôle local des métadonnées (format, taille, durée, dimensions) avant aperçu/partage
 - `:video-metadata` : lecture Android des métadonnées du fichier sélectionné, via ContentResolver et MediaMetadataRetriever
+- `:link-resolver` : validation/identification d’un lien vidéo TikTok et orchestration de fournisseurs autorisés (pas encore un extracteur opérationnel)
 
 ## Import et limites
 Les vidéos proviennent du Photo Picker/SAF du téléphone. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes ; les limites peuvent être ajustées. Il refuse les tailles ou MIME inconnus au lieu de contourner le contrôle.
