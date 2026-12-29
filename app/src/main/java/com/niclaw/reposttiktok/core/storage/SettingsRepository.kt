@@ -14,6 +14,8 @@ private val Context.settingsStore by preferencesDataStore(name = "repost_setting
 class SettingsRepository(private val context: Context) {
     private object Keys {
         val hashtags = stringPreferencesKey("hashtags_json")
+        val caption = stringPreferencesKey("default_caption")
+        val insertionMode = stringPreferencesKey("hashtag_insertion_mode")
         val dark = booleanPreferencesKey("dark_theme")
         val bubble = booleanPreferencesKey("floating_bubble_enabled")
         val open = stringPreferencesKey("open_behavior")
@@ -24,6 +26,8 @@ class SettingsRepository(private val context: Context) {
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
         AppSettings(
             hashtags = decodeHashtags(p[Keys.hashtags].orEmpty()),
+            defaultCaption = p[Keys.caption].orEmpty(),
+            hashtagInsertionMode = runCatching { HashtagInsertionMode.valueOf(p[Keys.insertionMode] ?: "APPEND_TO_CAPTION") }.getOrDefault(HashtagInsertionMode.APPEND_TO_CAPTION),
             darkTheme = p[Keys.dark] ?: true,
             floatingBubbleEnabled = p[Keys.bubble] ?: false,
             openBehavior = runCatching { OpenBehavior.valueOf(p[Keys.open] ?: "HOME") }.getOrDefault(OpenBehavior.HOME),
@@ -35,6 +39,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun save(value: AppSettings) {
         context.settingsStore.edit { p ->
             p[Keys.hashtags] = encodeHashtags(value.hashtags)
+            p[Keys.caption] = value.defaultCaption
+            p[Keys.insertionMode] = value.hashtagInsertionMode.name
             p[Keys.dark] = value.darkTheme
             p[Keys.bubble] = value.floatingBubbleEnabled
             p[Keys.open] = value.openBehavior.name
