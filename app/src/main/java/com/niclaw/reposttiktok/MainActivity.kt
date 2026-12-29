@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
    NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
    composable("home") { Home(s, vm, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
-   composable("preview") { Preview(s, { picker.launch("video/*") }, { nav.navigate("caption") }) }
+   composable("preview") { Preview(s, { picker.launch(arrayOf("video/*")) }, { nav.navigate("caption") }) }
    composable("caption") { Caption(s, vm, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
    composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
