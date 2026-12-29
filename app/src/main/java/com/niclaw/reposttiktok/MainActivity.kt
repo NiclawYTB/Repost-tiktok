@@ -90,10 +90,14 @@ class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceSt
 }
 @Composable private fun Step(n: String, t: String) { Row(verticalAlignment = Alignment.CenterVertically) { Text(n, color = Accent, fontWeight = FontWeight.Bold); Spacer(Modifier.width(14.dp)); Text(t) } }
 @Composable private fun Preview(s: DraftUiState, import: () -> Unit, caption: () -> Unit) {
- Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+ val context = LocalContext.current
+ var metadata by remember(s.videoUri) { mutableStateOf<VideoMetadata?>(null) }
+ LaunchedEffect(s.videoUri) { metadata = s.videoUri?.let { runCatching { VideoMetadataReader.read(context.contentResolver, it) }.getOrNull() } }
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
   Text("Aperçu vidéo", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-  if (s.videoUri != null) AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp)))
+  if (s.videoUri != null) key(s.videoUri) { AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp))) }
   else Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = Muted) } }
+  metadata?.let { info -> Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(info.displayName, fontWeight = FontWeight.SemiBold); Text("Durée : ${info.durationLabel}  •  ${info.resolutionLabel}", color = Muted); Text("Taille : ${info.sizeLabel}  •  ${info.mimeType ?: "Type inconnu"}", color = Muted, fontSize = 12.sp) } } }
   Button(onClick = import, modifier = Modifier.fillMaxWidth()) { Text("Choisir une vidéo") }; Button(onClick = caption, modifier = Modifier.fillMaxWidth(), enabled = s.videoUri != null) { Text("Continuer vers la légende") }
  }
 }
