@@ -13,7 +13,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val repository = SettingsRepository(application)
     val settings = repository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
     fun update(transform: (AppSettings) -> AppSettings) = viewModelScope.launch {
-        repository.save(transform(settings.value))
+        repository.update(transform)
     }
     fun reset() = viewModelScope.launch { repository.reset() }
 }

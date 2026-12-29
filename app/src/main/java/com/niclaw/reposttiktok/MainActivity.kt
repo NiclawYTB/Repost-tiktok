@@ -38,6 +38,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
+import com.niclaw.reposttiktok.core.caption.HashtagComposer
+import com.niclaw.reposttiktok.core.model.AppSettings
+import com.niclaw.reposttiktok.core.model.HashtagInsertionMode
 import com.niclaw.reposttiktok.feature.history.HistoryEntry
 import com.niclaw.reposttiktok.feature.history.HistoryScreen
 import com.niclaw.reposttiktok.feature.history.HistoryViewModel
@@ -45,6 +48,7 @@ import com.niclaw.reposttiktok.feature.history.OperationStatus
 import com.niclaw.reposttiktok.feature.settings.SettingsScreen
 import com.niclaw.reposttiktok.feature.settings.SettingsViewModel
 import com.reposttiktok.core.validation.TikTokUrlValidator
+import com.reposttiktok.core.media.VideoMetadata
 import com.reposttiktok.core.media.VideoMetadataReader
 import com.reposttiktok.core.media.MetadataResult
 import com.reposttiktok.core.media.LocalMediaPolicy
@@ -55,19 +59,31 @@ import kotlinx.coroutines.launch
 import dev.reposttiktok.overlay.FloatingBubbleService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
-data class DraftUiState(val videoUri: Uri? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null, val link: String = "", val validLink: String? = null, val linkError: String? = null, val linkReceived: Boolean = false)
+data class DraftUiState(val videoUri: Uri? = null, val metadata: VideoMetadata? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null, val link: String = "", val validLink: String? = null, val linkError: String? = null, val linkReceived: Boolean = false)
 
 class RepostViewModel : ViewModel() {
  private val _state = MutableStateFlow(DraftUiState()); val state = _state.asStateFlow()
- fun selectVideo(uri: Uri) { _state.value = _state.value.copy(videoUri = uri, notice = null) }
- fun clearVideo(notice: String) { _state.value = _state.value.copy(videoUri = null, notice = notice) }
+ fun selectVideo(uri: Uri, metadata: VideoMetadata) { _state.value = _state.value.copy(videoUri = uri, metadata = metadata, notice = null) }
+ fun clearVideo(notice: String) { _state.value = _state.value.copy(videoUri = null, metadata = null, notice = notice) }
  fun setCaption(v: String) { _state.value = _state.value.copy(caption = v) }
  fun setHashtags(v: String) { _state.value = _state.value.copy(hashtags = v) }
  fun setNotice(v: String?) { _state.value = _state.value.copy(notice = v) }
- private var preset = ""
- // Prefills the draft when the saved hashtags change, without overwriting per-post edits otherwise.
- fun applyPreset(tags: String) { if (tags != preset) { preset = tags; setHashtags(tags) } }
+ private var preset = AppSettings(); private var presetCaption = ""
+ // Prefills the draft when the saved caption or hashtags change. A caption typed for this post is kept.
+ fun applyPreset(new: AppSettings) {
+  val tagsChanged = new.hashtags != preset.hashtags || new.hashtagInsertionMode != preset.hashtagInsertionMode
+  if (!tagsChanged && new.defaultCaption == preset.defaultCaption) return
+  preset = new
+  val draft = _state.value; val untouched = draft.caption.isBlank() || draft.caption == presetCaption
+  val base = if (untouched) new.defaultCaption else draft.caption
+  val append = new.hashtagInsertionMode == HashtagInsertionMode.APPEND_TO_CAPTION
+  val caption = if (append) HashtagComposer.compose(base, new.hashtags) else base
+  if (untouched) presetCaption = caption
+  val hashtags = if (append) "" else if (tagsChanged) new.hashtags.filter { it.enabled }.joinToString(" ") { it.text } else draft.hashtags
+  _state.value = draft.copy(caption = caption, hashtags = hashtags)
+ }
  fun setLink(v: String) { _state.value = _state.value.copy(link = v, validLink = null, linkError = null) }
  fun checkLink() {
   _state.value = when (val r = TikTokUrlValidator.validate(_state.value.link)) {
@@ -97,6 +113,11 @@ private fun mediaReasonMessage(reason: Reason) = when (reason) {
  Reason.VIDEO_TOO_LONG -> "La vidéo dépasse la durée maximale de 10 minutes."
  Reason.INVALID_DIMENSIONS -> "Impossible de lire les dimensions de la vidéo."
 }
+private fun videoDetails(info: VideoMetadata): String {
+ val seconds = info.durationMs / 1000
+ val size = info.sizeBytes?.let { String.format(Locale.FRANCE, " • %.1f Mo", it / 1_000_000.0) }.orEmpty()
+ return String.format(Locale.FRANCE, "%d:%02d", seconds / 60, seconds % 60) + " • ${info.displayWidth} × ${info.displayHeight}" + size
+}
 private fun linkMessage(reason: TikTokUrlValidator.Reason) = when (reason) {
  TikTokUrlValidator.Reason.EMPTY -> "Colle d'abord un lien."
  TikTokUrlValidator.Reason.HTTPS_REQUIRED -> "Le lien doit commencer par https://"
@@ -125,7 +146,7 @@ class MainActivity : ComponentActivity() {
 @Composable fun RepostApp(vm: RepostViewModel, settingsVm: SettingsViewModel = viewModel(), historyVm: HistoryViewModel = viewModel()) {
  val nav = rememberNavController(); val s by vm.state.collectAsState(); val c = LocalContext.current
  val settings by settingsVm.settings.collectAsState(); val route = nav.currentBackStackEntryAsState().value?.destination?.route
- LaunchedEffect(settings.hashtags) { vm.applyPreset(settings.hashtags.filter { it.enabled }.joinToString(" ") { it.text }) }
+ LaunchedEffect(settings) { vm.applyPreset(settings) }
  val activity = LocalActivity.current as? ComponentActivity
  LaunchedEffect(settings.darkTheme) {
   val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { settings.darkTheme }
@@ -167,7 +188,7 @@ class MainActivity : ComponentActivity() {
       LocalVideoFacts(result.metadata.mimeType, result.metadata.sizeBytes, result.metadata.durationMs,
        result.metadata.displayWidth, result.metadata.displayHeight)
      )) {
-      Decision.Accepted -> vm.selectVideo(uri)
+      Decision.Accepted -> vm.selectVideo(uri, result.metadata)
       is Decision.Rejected -> vm.setNotice(mediaReasonMessage(decision.reason))
      }
      is MetadataResult.Error -> vm.setNotice(when (result.reason) {
@@ -189,7 +210,7 @@ class MainActivity : ComponentActivity() {
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
    composable("home") { Home(s, vm, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
    composable("preview") { Preview(s, { picker.launch(arrayOf("video/*")) }, { nav.navigate("caption") }) }
-   composable("caption") { Caption(s, vm, { vm.share(c) { historyVm.record(it) } }) }
+   composable("caption") { Caption(s, vm, settings.hashtagInsertionMode == HashtagInsertionMode.SEPARATE_EDITABLE_SECTION, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
    composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
   }
@@ -226,19 +247,23 @@ class MainActivity : ComponentActivity() {
 }
 @Composable private fun Step(n: String, t: String) { Row(verticalAlignment = Alignment.CenterVertically) { Text(n, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(14.dp)); Text(t) } }
 @Composable private fun Preview(s: DraftUiState, import: () -> Unit, caption: () -> Unit) {
- Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
   Text("Aperçu vidéo", fontSize = 26.sp, fontWeight = FontWeight.Bold)
   if (s.videoUri != null) key(s.videoUri) { AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp))) }
   else Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+  s.metadata?.let { info -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+   Text(info.displayName, fontWeight = FontWeight.SemiBold)
+   Text(videoDetails(info), color = MaterialTheme.colorScheme.onSurfaceVariant)
+  } } }
   Button(onClick = import, modifier = Modifier.fillMaxWidth()) { Text("Choisir une vidéo") }; Button(onClick = caption, modifier = Modifier.fillMaxWidth(), enabled = s.videoUri != null) { Text("Continuer vers la légende") }
   s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
-@Composable private fun Caption(s: DraftUiState, vm: RepostViewModel, share: () -> Unit) {
+@Composable private fun Caption(s: DraftUiState, vm: RepostViewModel, separateTags: Boolean, share: () -> Unit) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-  Text("Ta légende", fontSize = 28.sp, fontWeight = FontWeight.Bold); Text("Écris ton texte, puis ajuste les hashtags.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+  Text("Ta légende", fontSize = 28.sp, fontWeight = FontWeight.Bold); Text(if (separateTags) "Écris ton texte, puis ajuste les hashtags." else "Tes hashtags sont ajoutés directement dans la légende.", color = MaterialTheme.colorScheme.onSurfaceVariant)
   OutlinedTextField(value = s.caption, onValueChange = vm::setCaption, label = { Text("Légende") }, modifier = Modifier.fillMaxWidth(), minLines = 4, colors = fields())
-  OutlinedTextField(value = s.hashtags, onValueChange = vm::setHashtags, label = { Text("Hashtags") }, modifier = Modifier.fillMaxWidth(), minLines = 3, colors = fields())
+  if (separateTags) OutlinedTextField(value = s.hashtags, onValueChange = vm::setHashtags, label = { Text("Hashtags") }, modifier = Modifier.fillMaxWidth(), minLines = 3, colors = fields())
   Text("${s.caption.length + s.hashtags.length} caractères (estimation)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
   Button(onClick = share, enabled = s.videoUri != null, modifier = Modifier.fillMaxWidth().height(54.dp)) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text("Continuer vers TikTok") }
   Text("TikTok peut ne pas reprendre automatiquement la légende. Vérifie le contenu avant publication.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp); s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }

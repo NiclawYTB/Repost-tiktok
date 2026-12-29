@@ -11,6 +11,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - Android SDK 35
 - `./gradlew test :app:assembleDebug`
 - Chaque push lance aussi ce build sur GitHub Actions ; l'APK debug est dans les artefacts du run.
+- Release : le workflow manuel « Release APK » dépose un APK **non signé** dans une release brouillon. Le signer ensuite en local avec `zipalign` puis `apksigner`. Ne jamais commiter la clé.
 
 ## Modules
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok

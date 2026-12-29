@@ -14,6 +14,8 @@ private val Context.settingsStore by preferencesDataStore(name = "repost_setting
 class SettingsRepository(private val context: Context) {
     private object Keys {
         val hashtags = stringPreferencesKey("hashtags_json")
+        val caption = stringPreferencesKey("default_caption")
+        val insertionMode = stringPreferencesKey("hashtag_insertion_mode")
         val dark = booleanPreferencesKey("dark_theme")
         val bubble = booleanPreferencesKey("floating_bubble_enabled")
         val open = stringPreferencesKey("open_behavior")
@@ -21,26 +23,34 @@ class SettingsRepository(private val context: Context) {
         val cleanup = booleanPreferencesKey("cleanup_temp_files")
     }
 
-    val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
+    val settings: Flow<AppSettings> = context.settingsStore.data.map(::read)
+
+    /** Applies the change to the stored value itself, so quick successive edits cannot overwrite each other. */
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
+        context.settingsStore.edit { p -> write(p, transform(read(p))) }
+    }
+
+    private fun read(p: Preferences) =
         AppSettings(
             hashtags = decodeHashtags(p[Keys.hashtags].orEmpty()),
+            defaultCaption = p[Keys.caption].orEmpty(),
+            hashtagInsertionMode = runCatching { HashtagInsertionMode.valueOf(p[Keys.insertionMode] ?: "SEPARATE_EDITABLE_SECTION") }.getOrDefault(HashtagInsertionMode.SEPARATE_EDITABLE_SECTION),
             darkTheme = p[Keys.dark] ?: true,
             floatingBubbleEnabled = p[Keys.bubble] ?: false,
             openBehavior = runCatching { OpenBehavior.valueOf(p[Keys.open] ?: "HOME") }.getOrDefault(OpenBehavior.HOME),
             importPreference = runCatching { ImportPreference.valueOf(p[Keys.import] ?: "ASK_BEFORE_COPY") }.getOrDefault(ImportPreference.ASK_BEFORE_COPY),
             cleanupTemporaryFiles = p[Keys.cleanup] ?: true
         )
-    }
 
-    suspend fun save(value: AppSettings) {
-        context.settingsStore.edit { p ->
-            p[Keys.hashtags] = encodeHashtags(value.hashtags)
-            p[Keys.dark] = value.darkTheme
-            p[Keys.bubble] = value.floatingBubbleEnabled
-            p[Keys.open] = value.openBehavior.name
-            p[Keys.import] = value.importPreference.name
-            p[Keys.cleanup] = value.cleanupTemporaryFiles
-        }
+    private fun write(p: MutablePreferences, value: AppSettings) {
+        p[Keys.hashtags] = encodeHashtags(value.hashtags)
+        p[Keys.caption] = value.defaultCaption
+        p[Keys.insertionMode] = value.hashtagInsertionMode.name
+        p[Keys.dark] = value.darkTheme
+        p[Keys.bubble] = value.floatingBubbleEnabled
+        p[Keys.open] = value.openBehavior.name
+        p[Keys.import] = value.importPreference.name
+        p[Keys.cleanup] = value.cleanupTemporaryFiles
     }
 
     suspend fun reset() = context.settingsStore.edit { it.clear() }

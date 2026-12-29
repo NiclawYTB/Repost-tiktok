@@ -14,6 +14,8 @@ fun SettingsScreen(vm: SettingsViewModel, onBubbleToggle: (Boolean) -> Unit) {
     val settings by vm.settings.collectAsState()
     var tagInput by remember { mutableStateOf("") }
     var editIndex by remember { mutableIntStateOf(-1) }
+    // Shown while typing: waiting for storage on each key would make the cursor jump.
+    var captionInput by remember { mutableStateOf<String?>(null) }
     var resetDialog by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -45,7 +47,18 @@ fun SettingsScreen(vm: SettingsViewModel, onBubbleToggle: (Boolean) -> Unit) {
                 }
             }
             Text("Aperçu de la légende", style = MaterialTheme.typography.titleSmall)
-            Text(HashtagComposer.compose("Votre légende ici", settings.hashtags), color = MaterialTheme.colorScheme.primary)
+            Text(HashtagComposer.compose(settings.defaultCaption.ifBlank { "Votre légende ici" }, settings.hashtags), color = MaterialTheme.colorScheme.primary)
+        } } }
+        item { Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Légende par défaut", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(captionInput ?: settings.defaultCaption, { captionInput = it; vm.update { s -> s.copy(defaultCaption = it) } }, Modifier.fillMaxWidth(), label = { Text("Texte prérempli (facultatif)") })
+            Text("Insertion des hashtags")
+            HashtagInsertionMode.entries.forEach { option ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(settings.hashtagInsertionMode == option, { vm.update { s -> s.copy(hashtagInsertionMode = option) } })
+                    Text(if(option == HashtagInsertionMode.APPEND_TO_CAPTION) "Ajouter à la légende" else "Section séparée et modifiable")
+                }
+            }
         } } }
         item { Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Préférences", style = MaterialTheme.typography.titleLarge)
@@ -70,7 +83,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBubbleToggle: (Boolean) -> Unit) {
         } } }
         item { OutlinedButton(onClick = { resetDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Réinitialiser les paramètres") } }
     }
-    if(resetDialog) AlertDialog(onDismissRequest = { resetDialog = false }, title = { Text("Réinitialiser ?") }, text = { Text("Toutes les préférences et la liste de hashtags seront remises à zéro.") }, confirmButton = { TextButton(onClick = { vm.reset(); resetDialog = false }) { Text("Réinitialiser") } }, dismissButton = { TextButton(onClick = { resetDialog = false }) { Text("Annuler") } })
+    if(resetDialog) AlertDialog(onDismissRequest = { resetDialog = false }, title = { Text("Réinitialiser ?") }, text = { Text("Toutes les préférences et la liste de hashtags seront remises à zéro.") }, confirmButton = { TextButton(onClick = { vm.reset(); captionInput = null; resetDialog = false }) { Text("Réinitialiser") } }, dismissButton = { TextButton(onClick = { resetDialog = false }) { Text("Annuler") } })
 }
 @Composable private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
