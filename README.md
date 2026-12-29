@@ -11,7 +11,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - Android SDK 35
 - `./gradlew test :app:assembleDebug`
 - Chaque push lance aussi ce build sur GitHub Actions ; l'APK debug est dans les artefacts du run.
-- Release : le même run contient aussi `repost-tiktok-release-unsigned`, à signer en local avec `apksigner`. Ne jamais commiter la clé.
+- Release : le même run contient `repost-tiktok-release`, signé si les secrets `KEYSTORE_BASE64` et `KEYSTORE_PASSWORD` existent dans le dépôt, non signé sinon. Ne jamais commiter la clé.
 
 ## Modules
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok
@@ -23,7 +23,7 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 
 ## Import et limites
 Les vidéos viennent du téléphone ou d'un lien TikTok public. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes. Il refuse les tailles ou formats inconnus.
-L'import par lien lit la page publique, sans compte ni contournement : TikTok peut le refuser à tout moment. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser ; l'appli demande de le confirmer à chaque import.
+L'import par lien lit la page publique, sans compte ni contournement : TikTok peut le refuser à tout moment. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser. Une fois la vidéo téléchargée, TikTok s'ouvre directement et la légende est copiée ; la publication se confirme dans TikTok.
 
 ## Autorisations
 - Internet : utilisé uniquement pour l'import par lien.

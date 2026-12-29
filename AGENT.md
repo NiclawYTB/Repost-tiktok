@@ -34,7 +34,7 @@ Core flow:
 - Respect Android background execution limits and Play Store policies. If overlay behavior is not permitted by distribution channel, provide a notification/quick tile or normal app shortcut alternative.
 
 ### Link input and video preparation
-- Owner decision (2026-12-29): link import may read the public video page, adapted from Ultimate-Downloader. No account or browser cookies, no internal API, no bot-check or rate-limit bypass, and the user confirms their rights before each import.
+- Owner decision (2026-12-29): link import may read the public video page, adapted from Ultimate-Downloader. No account or browser cookies, no internal API, no bot-check or rate-limit bypass. After a link import the app opens TikTok directly, without its own preview; the user reviews and publishes there.
 - Input accepts a TikTok URL or short-link URL; resolve redirects safely and display the canonical link.
 - Validate that the final URL belongs to an approved TikTok domain. Reject unrelated schemes, local-network destinations, and suspicious redirects.
 - Show a useful error when the link is private, unavailable, region-restricted, deleted, or cannot be accessed legally.

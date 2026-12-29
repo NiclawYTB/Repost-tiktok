@@ -6,7 +6,7 @@
 
 Volontairement absent : connexion TikTok, cookies du navigateur, API internes, contournement des vérifications anti-robot et des limites de débit. Si TikTok refuse, l'erreur est affichée et l'utilisateur importe son fichier.
 
-Le fichier lu est celui du lecteur web. L'appli demande de confirmer les droits sur la vidéo avant chaque import.
+Le fichier lu est celui du lecteur web. L'appli rappelle de ne republier que des vidéos dont on a les droits.
 
 Adapté de Ultimate Downloader (Apache-2.0), voir [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
 

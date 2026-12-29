@@ -1,6 +1,9 @@
 package com.niclaw.reposttiktok
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -163,9 +166,18 @@ class RepostViewModel : ViewModel() {
   val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_TEXT, text); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
   val entry = HistoryEntry(timestamp = System.currentTimeMillis(), videoFileName = fileName(c, uri), caption = _state.value.caption.trim(), hashtags = _state.value.hashtags.trim(), status = OperationStatus.PREPARED)
   // Android does not tell whether the post was finished, so it is never recorded as sent or published.
-  try { c.startActivity(Intent.createChooser(intent, "Continuer le partage")); record(entry); setNotice("Partage ouvert. Termine et confirme la publication dans TikTok.") }
+  // TikTok often ignores shared text, so the caption is also ready to paste.
+  if (text.isNotBlank()) c.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Légende TikTok", text))
+  try {
+   if (!openTikTok(c, intent)) c.startActivity(Intent.createChooser(intent, "Continuer le partage"))
+   record(entry); setNotice(if (text.isBlank()) "Vidéo envoyée. Termine la publication dans TikTok." else "Vidéo envoyée. Ta légende est copiée : colle-la dans TikTok avant de publier.")
+  }
   catch (_: Exception) { val error = "Aucune application compatible pour partager cette vidéo."; record(entry.copy(status = OperationStatus.FAILED, errorMessage = error)); setNotice(error) }
  }
+}
+private val TIKTOK_PACKAGES = listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill")
+private fun openTikTok(c: Context, share: Intent): Boolean = TIKTOK_PACKAGES.any { name ->
+ try { c.startActivity(Intent(share).setPackage(name)); true } catch (_: ActivityNotFoundException) { false }
 }
 private const val DAY_MS = 86_400_000L
 private fun importMessage(error: LinkError) = when (error) {
@@ -273,8 +285,8 @@ class MainActivity : ComponentActivity() {
    composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
   }
    // Declared after NavHost: the graph must exist before navigating to a link sent by the bubble.
-   LaunchedEffect(s.linkReceived) { if (s.linkReceived) { nav.navigate("home") { launchSingleTop = true }; vm.linkHandled() } }
-   LaunchedEffect(s.linkImported) { if (s.linkImported) { nav.navigate("preview") { launchSingleTop = true }; vm.importHandled() } }
+   LaunchedEffect(s.linkReceived) { if (s.linkReceived) { nav.navigate("home") { launchSingleTop = true }; vm.linkHandled(); vm.importLink(c.applicationContext, settings.cleanupTemporaryFiles) } }
+   LaunchedEffect(s.linkImported) { if (s.linkImported) { vm.importHandled(); vm.share(c) { historyVm.record(it) } } }
   }
  }
 }
@@ -292,7 +304,7 @@ class MainActivity : ComponentActivity() {
  }
 }
 @Composable private fun LinkCard(s: DraftUiState, vm: RepostViewModel, importLink: () -> Unit) {
- val uriHandler = LocalUriHandler.current; var allowed by remember(s.validLink) { mutableStateOf(false) }
+ val uriHandler = LocalUriHandler.current
  Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
   Text("Lien TikTok", fontWeight = FontWeight.Bold)
   OutlinedTextField(value = s.link, onValueChange = vm::setLink, label = { Text("Colle un lien TikTok") }, singleLine = true, isError = s.linkError != null, supportingText = s.linkError?.let { e -> { Text(e) } }, modifier = Modifier.fillMaxWidth(), colors = fields())
@@ -304,8 +316,8 @@ class MainActivity : ComponentActivity() {
     if (progress != null && progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
     TextButton(onClick = vm::cancelImport) { Text("Annuler") }
    } else {
-    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(allowed, { allowed = it }); Text("C'est ma vidéo, ou j'ai l'autorisation de la republier.", fontSize = 13.sp) }
-    Button(onClick = importLink, enabled = allowed, modifier = Modifier.fillMaxWidth()) { Text("Importer la vidéo") }
+    Button(onClick = importLink, modifier = Modifier.fillMaxWidth()) { Text("Télécharger et ouvrir TikTok") }
+    Text("Republie seulement tes vidéos ou celles que tu as le droit de réutiliser.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
    }
    TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("Ouvrir dans TikTok") }
   }
