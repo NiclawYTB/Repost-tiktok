@@ -149,6 +149,15 @@ class FloatingBubbleService : Service() {
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(90, 210, 190))
         }
         root.addView(input, LinearLayout.LayoutParams(dp(260), dp(52)).apply { topMargin = dp(12) })
+        root.addView(actionButton("Coller") {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = clipboard.primaryClip
+            val pasted = if (clipboard.hasPrimaryClip() && clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            } else ""
+            if (pasted.isNotBlank()) input.setText(pasted)
+            else Toast.makeText(this, "Presse-papiers vide", Toast.LENGTH_SHORT).show()
+        })
         root.addView(actionButton("Continuer") {
             val url = input.text.toString().trim()
             if (!TikTokUrlValidator.isValid(url)) {
