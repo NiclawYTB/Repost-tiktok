@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
    NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
    composable("home") { Home(s, vm, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
-   composable("preview") { Preview(s, { picker.launch("video/*") }, { nav.navigate("caption") }) }
+   composable("preview") { Preview(s, { picker.launch(arrayOf("video/*")) }, { nav.navigate("caption") }) }
    composable("caption") { Caption(s, vm, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
    composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
   if (s.videoUri != null) key(s.videoUri) { AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp))) }
   else Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
   Button(onClick = import, modifier = Modifier.fillMaxWidth()) { Text("Choisir une vidéo") }; Button(onClick = caption, modifier = Modifier.fillMaxWidth(), enabled = s.videoUri != null) { Text("Continuer vers la légende") }
+  s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
 @Composable private fun Caption(s: DraftUiState, vm: RepostViewModel, share: () -> Unit) {

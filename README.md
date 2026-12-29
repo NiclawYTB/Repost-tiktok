@@ -27,8 +27,9 @@ Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping no
 - Superposition (`SYSTEM_ALERT_WINDOW`) : demandée quand tu actives la bulle.
 - Notifications : la bulle tourne en service de premier plan, avec une notification pour la masquer.
 
-## Statut
-Le module de politique média est ajouté au build et à la suite de tests JVM. L'appel depuis l'écran d'import et la validation réelle d'un URI restent à intégrer ; le module ne remplace pas Android MediaMetadataRetriever / ContentResolver.
+## Limites
+- L'historique indique « Préparé » après l'ouverture du partage : Android ne dit pas si la publication a abouti.
+- Pas encore pris en compte : « À l'ouverture », « Import vidéo » et « Nettoyer les fichiers temporaires ».
 
 ## Import vidéo validé
 Le sélecteur Android OpenDocument garde l'accès au fichier quand le fournisseur le permet. Avant de l'afficher ou de le partager, l'application lit ses métadonnées puis applique la politique locale. Les fichiers inconnus, non lisibles, au format non pris en charge, trop lourds ou trop longs sont refusés avec un message utilisateur. Le contrôle ne scanne pas les fichiers contre les malwares et ne vérifie pas les droits de republication.
