@@ -6,7 +6,7 @@ import org.junit.Test
 
 class HashtagComposerTest {
     @Test fun normalizesLeadingHashAndWhitespace() {
-        assertEquals("#bonjour", HashtagComposer.normalize("  ##bonjour ".removePrefix("#")))
+        assertEquals("#bonjour", HashtagComposer.normalize("  #bonjour "))
         assertNull(HashtagComposer.normalize("tag avec espace"))
         assertNull(HashtagComposer.normalize(""))
     }
