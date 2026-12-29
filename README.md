@@ -16,12 +16,15 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok
 - `:overlay` : bulle flottante (voir [overlay/README.md](overlay/README.md))
 - `:url-validator` : validation des liens TikTok, sans réseau
+- `:media-policy` : contrôle local des métadonnées (format, taille, durée, dimensions) avant aperçu/partage
+
+## Import et limites
+Les vidéos proviennent du Photo Picker/SAF du téléphone. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes ; les limites peuvent être ajustées. Il refuse les tailles ou MIME inconnus au lieu de contourner le contrôle.
+Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping non officiel. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser.
 
 ## Autorisations
 - Superposition (`SYSTEM_ALERT_WINDOW`) : demandée quand tu actives la bulle.
 - Notifications : la bulle tourne en service de premier plan, avec une notification pour la masquer.
 
-## Limites
-- Un lien est vérifié, jamais téléchargé : la vidéo vient du téléphone.
-- L'historique indique « Préparé » après l'ouverture du partage : Android ne dit pas si la publication a abouti.
-- Pas encore pris en compte : « À l'ouverture », « Import vidéo » et « Nettoyer les fichiers temporaires ».
+## Statut
+Le module de politique média est ajouté au build et à la suite de tests JVM. L'appel depuis l'écran d'import et la validation réelle d'un URI restent à intégrer ; le module ne remplace pas Android MediaMetadataRetriever / ContentResolver.
