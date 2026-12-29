@@ -21,13 +21,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsVm: SettingsViewModel = viewModel()
             val historyVm: HistoryViewModel = viewModel()
+            val settings by settingsVm.settings.collectAsState()
             var tab by remember { mutableStateOf(0) }
-            MaterialTheme(colorScheme = darkColorScheme(
+            val scheme = if (settings.darkTheme) darkColorScheme(
                 background = Color(0xFF101216), surface = Color(0xFF1B1F25),
                 primary = Color(0xFF35D6C2), secondary = Color(0xFF9B7BFF)
-            )) {
+            ) else lightColorScheme(
+                primary = Color(0xFF087F75), secondary = Color(0xFF6750A4)
+            )
+            MaterialTheme(colorScheme = scheme) {
                 Scaffold(bottomBar = {
-                    NavigationBar(containerColor = Color(0xFF171A20)) {
+                    NavigationBar {
                         NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Text("⚙") }, label = { Text("Paramètres") })
                         NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Text("◷") }, label = { Text("Historique") })
                     }
