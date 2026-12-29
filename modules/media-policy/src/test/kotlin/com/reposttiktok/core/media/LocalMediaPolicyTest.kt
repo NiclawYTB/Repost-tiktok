@@ -48,6 +48,16 @@ class LocalMediaPolicyTest {
         assertEquals(Reason.INVALID_DIMENSIONS, reason(valid.copy(height = -1)))
     }
 
+    @Test fun customMimeAllowlistIsNormalizedAndBlankEntriesIgnored() {
+        val custom = LocalMediaPolicy(allowedMimeTypes = setOf(" VIDEO/MP4 ", ""))
+        assertEquals(Decision.Accepted, custom.validate(valid))
+    }
+
+    @Test fun invalidConfigurationIsRejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { LocalMediaPolicy(maxSizeBytes = 0) }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { LocalMediaPolicy(allowedMimeTypes = setOf(" ")) }
+    }
+
     @Test fun customLimitsCanBeUsed() {
         val stricter = LocalMediaPolicy(maxSizeBytes = 100, maxDurationMs = 1_000)
         assertTrue(stricter.validate(valid.copy(sizeBytes = 101)) is Decision.Rejected)
