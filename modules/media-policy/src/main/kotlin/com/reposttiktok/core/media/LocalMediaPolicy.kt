@@ -14,16 +14,21 @@ class LocalMediaPolicy(
     private val maxDurationMs: Long = DEFAULT_MAX_DURATION_MS,
     private val allowedMimeTypes: Set<String> = DEFAULT_ALLOWED_MIME_TYPES
 ) {
+    private val normalizedAllowedMimeTypes = allowedMimeTypes
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
     init {
         require(maxSizeBytes > 0) { "maxSizeBytes must be positive" }
         require(maxDurationMs > 0) { "maxDurationMs must be positive" }
-        require(allowedMimeTypes.isNotEmpty()) { "allowedMimeTypes must not be empty" }
+        require(normalizedAllowedMimeTypes.isNotEmpty()) { "allowedMimeTypes must not be empty" }
     }
 
     fun validate(media: LocalVideoFacts): Decision {
         if (media.mimeType.isNullOrBlank()) return Decision.Rejected(Reason.MIME_UNKNOWN)
         val mime = media.mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
-        if (mime !in allowedMimeTypes) return Decision.Rejected(Reason.UNSUPPORTED_FORMAT)
+        if (mime !in normalizedAllowedMimeTypes) return Decision.Rejected(Reason.UNSUPPORTED_FORMAT)
         if (media.sizeBytes == null) return Decision.Rejected(Reason.SIZE_UNKNOWN)
         if (media.sizeBytes <= 0) return Decision.Rejected(Reason.EMPTY_FILE)
         if (media.sizeBytes > maxSizeBytes) return Decision.Rejected(Reason.FILE_TOO_LARGE)
