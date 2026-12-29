@@ -3,8 +3,11 @@ package com.niclaw.reposttiktok
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.niclaw.reposttiktok.feature.settings.SettingsViewModel
@@ -29,7 +32,7 @@ class MainActivity : ComponentActivity() {
                         NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Text("◷") }, label = { Text("Historique") })
                     }
                 }) { padding ->
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(padding)) {
+                    Box(Modifier.padding(padding)) {
                         if (tab == 0) SettingsScreen(settingsVm) else HistoryScreen(historyVm)
                     }
                 }
