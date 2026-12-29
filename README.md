@@ -16,12 +16,20 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok
 - `:overlay` : bulle flottante (voir [overlay/README.md](overlay/README.md))
 - `:url-validator` : validation des liens TikTok, sans réseau
+- `:media-policy` : contrôle local des métadonnées (format, taille, durée, dimensions) avant aperçu/partage
+- `:video-metadata` : lecture Android des métadonnées du fichier sélectionné, via ContentResolver et MediaMetadataRetriever
+
+## Import et limites
+Les vidéos proviennent du Photo Picker/SAF du téléphone. Le module `:media-policy` accepte les formats vidéo listés dans sa documentation, avec une limite par défaut de 1 Gio et 10 minutes ; les limites peuvent être ajustées. Il refuse les tailles ou MIME inconnus au lieu de contourner le contrôle.
+Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping non officiel. Republie uniquement du contenu dont tu détiens les droits ou que tu es autorisé à réutiliser.
 
 ## Autorisations
 - Superposition (`SYSTEM_ALERT_WINDOW`) : demandée quand tu actives la bulle.
 - Notifications : la bulle tourne en service de premier plan, avec une notification pour la masquer.
 
 ## Limites
-- Un lien est vérifié, jamais téléchargé : la vidéo vient du téléphone.
 - L'historique indique « Préparé » après l'ouverture du partage : Android ne dit pas si la publication a abouti.
 - Pas encore pris en compte : « À l'ouverture », « Import vidéo » et « Nettoyer les fichiers temporaires ».
+
+## Import vidéo validé
+Le sélecteur Android OpenDocument garde l'accès au fichier quand le fournisseur le permet. Avant de l'afficher ou de le partager, l'application lit ses métadonnées puis applique la politique locale. Les fichiers inconnus, non lisibles, au format non pris en charge, trop lourds ou trop longs sont refusés avec un message utilisateur. Le contrôle ne scanne pas les fichiers contre les malwares et ne vérifie pas les droits de republication.

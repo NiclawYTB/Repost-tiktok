@@ -45,6 +45,13 @@ import com.niclaw.reposttiktok.feature.history.OperationStatus
 import com.niclaw.reposttiktok.feature.settings.SettingsScreen
 import com.niclaw.reposttiktok.feature.settings.SettingsViewModel
 import com.reposttiktok.core.validation.TikTokUrlValidator
+import com.reposttiktok.core.media.VideoMetadataReader
+import com.reposttiktok.core.media.MetadataResult
+import com.reposttiktok.core.media.LocalMediaPolicy
+import com.reposttiktok.core.media.LocalVideoFacts
+import com.reposttiktok.core.media.Decision
+import com.reposttiktok.core.media.Reason
+import kotlinx.coroutines.launch
 import dev.reposttiktok.overlay.FloatingBubbleService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +61,7 @@ data class DraftUiState(val videoUri: Uri? = null, val caption: String = "", val
 class RepostViewModel : ViewModel() {
  private val _state = MutableStateFlow(DraftUiState()); val state = _state.asStateFlow()
  fun selectVideo(uri: Uri) { _state.value = _state.value.copy(videoUri = uri, notice = null) }
+ fun clearVideo(notice: String) { _state.value = _state.value.copy(videoUri = null, notice = notice) }
  fun setCaption(v: String) { _state.value = _state.value.copy(caption = v) }
  fun setHashtags(v: String) { _state.value = _state.value.copy(hashtags = v) }
  fun setNotice(v: String?) { _state.value = _state.value.copy(notice = v) }
@@ -78,6 +86,16 @@ class RepostViewModel : ViewModel() {
   try { c.startActivity(Intent.createChooser(intent, "Continuer le partage")); record(entry); setNotice("Partage ouvert. Termine et confirme la publication dans TikTok.") }
   catch (_: Exception) { val error = "Aucune application compatible pour partager cette vidéo."; record(entry.copy(status = OperationStatus.FAILED, errorMessage = error)); setNotice(error) }
  }
+}
+private fun mediaReasonMessage(reason: Reason) = when (reason) {
+ Reason.MIME_UNKNOWN -> "Format vidéo inconnu : sélectionne un fichier vidéo standard."
+ Reason.UNSUPPORTED_FORMAT -> "Format non pris en charge. Essaie une vidéo MP4 ou MOV."
+ Reason.SIZE_UNKNOWN -> "Impossible de vérifier la taille du fichier. Réimporte-le depuis le stockage local."
+ Reason.EMPTY_FILE -> "Le fichier vidéo est vide."
+ Reason.FILE_TOO_LARGE -> "La vidéo dépasse la limite de 1 Gio."
+ Reason.INVALID_DURATION -> "Impossible de lire la durée de la vidéo."
+ Reason.VIDEO_TOO_LONG -> "La vidéo dépasse la durée maximale de 10 minutes."
+ Reason.INVALID_DIMENSIONS -> "Impossible de lire les dimensions de la vidéo."
 }
 private fun linkMessage(reason: TikTokUrlValidator.Reason) = when (reason) {
  TikTokUrlValidator.Reason.EMPTY -> "Colle d'abord un lien."
@@ -132,7 +150,36 @@ class MainActivity : ComponentActivity() {
   else if (AndroidSettings.canDrawOverlays(c)) askThenEnable()
   else overlayPermission.launch(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}")))
  }
- val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(vm::selectVideo) }
+ val scope = rememberCoroutineScope()
+ val metadataReader = remember(c) { VideoMetadataReader(c) }
+ val mediaPolicy = remember { LocalMediaPolicy() }
+ val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+  if (uri != null) {
+   runCatching { c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+   scope.launch {
+    vm.clearVideo("Analyse de la vidéo…")
+    val metadataResult = runCatching { metadataReader.read(uri) }.getOrElse {
+     vm.setNotice("Une erreur inattendue empêche de lire cette vidéo. Réessaie avec un autre fichier.")
+     return@launch
+    }
+    when (val result = metadataResult) {
+     is MetadataResult.Ready -> when (val decision = mediaPolicy.validate(
+      LocalVideoFacts(result.metadata.mimeType, result.metadata.sizeBytes, result.metadata.durationMs,
+       result.metadata.displayWidth, result.metadata.displayHeight)
+     )) {
+      Decision.Accepted -> vm.selectVideo(uri)
+      is Decision.Rejected -> vm.setNotice(mediaReasonMessage(decision.reason))
+     }
+     is MetadataResult.Error -> vm.setNotice(when (result.reason) {
+      com.reposttiktok.core.media.MetadataError.UNSUPPORTED_URI_SCHEME -> "Source de fichier non prise en charge."
+      com.reposttiktok.core.media.MetadataError.ACCESS_DENIED -> "Accès au fichier refusé. Sélectionne-le à nouveau."
+      com.reposttiktok.core.media.MetadataError.MISSING_OR_INVALID_METADATA -> "Les métadonnées de cette vidéo sont incomplètes."
+      com.reposttiktok.core.media.MetadataError.UNREADABLE_OR_UNSUPPORTED_MEDIA -> "Impossible de lire cette vidéo ou son format est incompatible."
+     })
+    }
+   }
+  }
+ }
  MaterialTheme(colorScheme = if (settings.darkTheme) DarkColors else LightColors) {
   Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
    NavigationBarItem(selected = route == "home", onClick = { nav.navigate("home") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Accueil") })
@@ -140,8 +187,8 @@ class MainActivity : ComponentActivity() {
    NavigationBarItem(selected = route == "history", onClick = { nav.navigate("history") { launchSingleTop = true } }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Historique") })
    NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
-   composable("home") { Home(s, vm, { picker.launch("video/*") }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
-   composable("preview") { Preview(s, { picker.launch("video/*") }, { nav.navigate("caption") }) }
+   composable("home") { Home(s, vm, { picker.launch(arrayOf("video/*")) }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
+   composable("preview") { Preview(s, { picker.launch(arrayOf("video/*")) }, { nav.navigate("caption") }) }
    composable("caption") { Caption(s, vm, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
    composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
@@ -184,6 +231,7 @@ class MainActivity : ComponentActivity() {
   if (s.videoUri != null) key(s.videoUri) { AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp))) }
   else Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
   Button(onClick = import, modifier = Modifier.fillMaxWidth()) { Text("Choisir une vidéo") }; Button(onClick = caption, modifier = Modifier.fillMaxWidth(), enabled = s.videoUri != null) { Text("Continuer vers la légende") }
+  s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
 @Composable private fun Caption(s: DraftUiState, vm: RepostViewModel, share: () -> Unit) {
