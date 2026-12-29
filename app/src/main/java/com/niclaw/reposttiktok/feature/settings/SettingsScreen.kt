@@ -45,7 +45,18 @@ fun SettingsScreen(vm: SettingsViewModel) {
                 }
             }
             Text("Aperçu de la légende", style = MaterialTheme.typography.titleSmall)
-            Text(HashtagComposer.compose("Votre légende ici", settings.hashtags), color = MaterialTheme.colorScheme.primary)
+            Text(HashtagComposer.compose(settings.defaultCaption.ifBlank { "Votre légende ici" }, settings.hashtags), color = MaterialTheme.colorScheme.primary)
+        } } }
+        item { Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Légende par défaut", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(settings.defaultCaption, { vm.update { s -> s.copy(defaultCaption = it) } }, Modifier.fillMaxWidth(), label = { Text("Texte prérempli (facultatif)") })
+            Text("Insertion des hashtags")
+            HashtagInsertionMode.entries.forEach { option ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(settings.hashtagInsertionMode == option, { vm.update { s -> s.copy(hashtagInsertionMode = option) } })
+                    Text(if(option == HashtagInsertionMode.APPEND_TO_CAPTION) "Ajouter à la légende" else "Section séparée et modifiable")
+                }
+            }
         } } }
         item { Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Préférences", style = MaterialTheme.typography.titleLarge)
