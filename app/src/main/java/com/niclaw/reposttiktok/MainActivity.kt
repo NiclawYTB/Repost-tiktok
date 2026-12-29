@@ -61,6 +61,7 @@ data class DraftUiState(val videoUri: Uri? = null, val caption: String = "", val
 class RepostViewModel : ViewModel() {
  private val _state = MutableStateFlow(DraftUiState()); val state = _state.asStateFlow()
  fun selectVideo(uri: Uri) { _state.value = _state.value.copy(videoUri = uri, notice = null) }
+ fun clearVideo(notice: String) { _state.value = _state.value.copy(videoUri = null, notice = notice) }
  fun setCaption(v: String) { _state.value = _state.value.copy(caption = v) }
  fun setHashtags(v: String) { _state.value = _state.value.copy(hashtags = v) }
  fun setNotice(v: String?) { _state.value = _state.value.copy(notice = v) }
@@ -156,8 +157,12 @@ class MainActivity : ComponentActivity() {
   if (uri != null) {
    runCatching { c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
    scope.launch {
-    vm.setNotice("Analyse de la vidéo…")
-    when (val result = metadataReader.read(uri)) {
+    vm.clearVideo("Analyse de la vidéo…")
+    val metadataResult = runCatching { metadataReader.read(uri) }.getOrElse {
+     vm.setNotice("Une erreur inattendue empêche de lire cette vidéo. Réessaie avec un autre fichier.")
+     return@launch
+    }
+    when (val result = metadataResult) {
      is MetadataResult.Ready -> when (val decision = mediaPolicy.validate(
       LocalVideoFacts(result.metadata.mimeType, result.metadata.sizeBytes, result.metadata.durationMs,
        result.metadata.displayWidth, result.metadata.displayHeight)
