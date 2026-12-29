@@ -28,7 +28,7 @@ Un lien est vérifié, jamais téléchargé : l'app n'utilise pas de scraping no
 - Notifications : la bulle tourne en service de premier plan, avec une notification pour la masquer.
 
 ## Statut
-Le module de politique média est ajouté au build et à la suite de tests JVM. L'appel depuis l'écran d'import et la validation réelle d'un URI restent à intégrer ; le module ne remplace pas Android MediaMetadataRetriever / ContentResolver.
+La politique média est intégrée au parcours d'import de l'écran d'accueil et de prévisualisation. `VideoMetadataReader` utilise les API Android pour lire les métadonnées ; `LocalMediaPolicy` décide ensuite si la vidéo est admissible. Les tests JVM couvrent les limites et cas de rejet. La lecture réelle dépend du fournisseur SAF et des codecs installés sur l'appareil.
 
 ## Import vidéo validé
 Le sélecteur Android OpenDocument garde l'accès au fichier quand le fournisseur le permet. Avant de l'afficher ou de le partager, l'application lit ses métadonnées puis applique la politique locale. Les fichiers inconnus, non lisibles, au format non pris en charge, trop lourds ou trop longs sont refusés avec un message utilisateur. Le contrôle ne scanne pas les fichiers contre les malwares et ne vérifie pas les droits de republication.
