@@ -12,6 +12,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     private val dao = Room.databaseBuilder(application, HistoryDatabase::class.java, "repost_history.db").build().historyDao()
     private val repository = HistoryRepository(dao)
     val entries = repository.entries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun record(entry: HistoryEntry) = viewModelScope.launch { repository.record(entry) }
     fun delete(entry: HistoryEntry) = viewModelScope.launch { repository.delete(entry) }
     fun clear() = viewModelScope.launch { repository.clear() }
     suspend fun get(id: Long) = repository.get(id)

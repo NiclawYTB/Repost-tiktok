@@ -1,11 +1,19 @@
 package com.niclaw.reposttiktok
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings as AndroidSettings
 import android.content.Context
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,14 +38,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
+import com.niclaw.reposttiktok.feature.history.HistoryEntry
 import com.niclaw.reposttiktok.feature.history.HistoryScreen
 import com.niclaw.reposttiktok.feature.history.HistoryViewModel
+import com.niclaw.reposttiktok.feature.history.OperationStatus
 import com.niclaw.reposttiktok.feature.settings.SettingsScreen
 import com.niclaw.reposttiktok.feature.settings.SettingsViewModel
+import com.reposttiktok.core.validation.TikTokUrlValidator
+import dev.reposttiktok.overlay.FloatingBubbleService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class DraftUiState(val videoUri: Uri? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null)
+data class DraftUiState(val videoUri: Uri? = null, val caption: String = "", val hashtags: String = "#fyp #tiktok", val notice: String? = null, val link: String = "", val validLink: String? = null, val linkError: String? = null, val linkReceived: Boolean = false)
 
 class RepostViewModel : ViewModel() {
  private val _state = MutableStateFlow(DraftUiState()); val state = _state.asStateFlow()
@@ -47,64 +60,140 @@ class RepostViewModel : ViewModel() {
  private var preset = ""
  // Prefills the draft when the saved hashtags change, without overwriting per-post edits otherwise.
  fun applyPreset(tags: String) { if (tags != preset) { preset = tags; setHashtags(tags) } }
- fun share(c: Context) {
+ fun setLink(v: String) { _state.value = _state.value.copy(link = v, validLink = null, linkError = null) }
+ fun checkLink() {
+  _state.value = when (val r = TikTokUrlValidator.validate(_state.value.link)) {
+   is TikTokUrlValidator.Result.Valid -> _state.value.copy(validLink = r.normalized, linkError = null)
+   is TikTokUrlValidator.Result.Invalid -> _state.value.copy(validLink = null, linkError = linkMessage(r.reason))
+  }
+ }
+ fun receiveLink(v: String) { setLink(v); checkLink(); _state.value = _state.value.copy(linkReceived = true) }
+ fun linkHandled() { _state.value = _state.value.copy(linkReceived = false) }
+ fun share(c: Context, record: (HistoryEntry) -> Unit) {
   val uri = _state.value.videoUri ?: run { setNotice("Importe d'abord une vidéo."); return }
   val text = listOf(_state.value.caption.trim(), _state.value.hashtags.trim()).filter { it.isNotBlank() }.joinToString("\n")
   val intent = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_TEXT, text); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-  try { c.startActivity(Intent.createChooser(intent, "Continuer le partage")); setNotice("Partage ouvert. Termine et confirme la publication dans TikTok.") } catch (_: Exception) { setNotice("Aucune application compatible pour partager cette vidéo.") }
+  val entry = HistoryEntry(timestamp = System.currentTimeMillis(), videoFileName = fileName(c, uri), caption = _state.value.caption.trim(), hashtags = _state.value.hashtags.trim(), status = OperationStatus.PREPARED)
+  // Android does not tell whether the post was finished, so it is never recorded as sent or published.
+  try { c.startActivity(Intent.createChooser(intent, "Continuer le partage")); record(entry); setNotice("Partage ouvert. Termine et confirme la publication dans TikTok.") }
+  catch (_: Exception) { val error = "Aucune application compatible pour partager cette vidéo."; record(entry.copy(status = OperationStatus.FAILED, errorMessage = error)); setNotice(error) }
  }
 }
-private val Bg = Color(0xFF090B10); private val Panel = Color(0xFF151923); private val Accent = Color(0xFF55E6D0); private val Muted = Color(0xFF9AA4B2)
-class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { RepostApp() } } }
-@Composable fun RepostApp(vm: RepostViewModel = viewModel(), settingsVm: SettingsViewModel = viewModel(), historyVm: HistoryViewModel = viewModel()) {
+private fun linkMessage(reason: TikTokUrlValidator.Reason) = when (reason) {
+ TikTokUrlValidator.Reason.EMPTY -> "Colle d'abord un lien."
+ TikTokUrlValidator.Reason.HTTPS_REQUIRED -> "Le lien doit commencer par https://"
+ TikTokUrlValidator.Reason.HOST_NOT_ALLOWED, TikTokUrlValidator.Reason.IP_ADDRESS_NOT_ALLOWED -> "Ce n'est pas un lien TikTok."
+ else -> "Lien invalide."
+}
+private fun fileName(c: Context, uri: Uri): String = runCatching {
+ c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+}.getOrNull() ?: "Vidéo"
+
+private val DarkColors = darkColorScheme(primary = Color(0xFF55E6D0), background = Color(0xFF090B10), surface = Color(0xFF151923), onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFF9AA4B2), outline = Color(0xFF343B49))
+private val LightColors = lightColorScheme(primary = Color(0xFF00695C), background = Color(0xFFF5F7FA), surface = Color.White, onBackground = Color(0xFF11151C), onSurface = Color(0xFF11151C), onSurfaceVariant = Color(0xFF55606E), outline = Color(0xFFB6BEC9))
+
+class MainActivity : ComponentActivity() {
+ private val vm: RepostViewModel by viewModels()
+ override fun onCreate(savedInstanceState: Bundle?) {
+  super.onCreate(savedInstanceState)
+  if (savedInstanceState == null) handleLink(intent)
+  setContent { RepostApp(vm) }
+ }
+ override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleLink(intent) }
+ private fun handleLink(intent: Intent) {
+  if (intent.action == FloatingBubbleService.ACTION_PREPARE_LINK) intent.getStringExtra(FloatingBubbleService.EXTRA_TIKTOK_URL)?.let(vm::receiveLink)
+ }
+}
+@Composable fun RepostApp(vm: RepostViewModel, settingsVm: SettingsViewModel = viewModel(), historyVm: HistoryViewModel = viewModel()) {
  val nav = rememberNavController(); val s by vm.state.collectAsState(); val c = LocalContext.current
  val settings by settingsVm.settings.collectAsState(); val route = nav.currentBackStackEntryAsState().value?.destination?.route
  LaunchedEffect(settings.hashtags) { vm.applyPreset(settings.hashtags.filter { it.enabled }.joinToString(" ") { it.text }) }
+ val activity = LocalActivity.current as? ComponentActivity
+ LaunchedEffect(settings.darkTheme) {
+  val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { settings.darkTheme }
+  activity?.enableEdgeToEdge(bars, bars)
+ }
+ // The saved setting drives the service. It is stopped only after having been on, so the
+ // default value emitted before DataStore loads does not hide a bubble already on screen.
+ var bubbleWasOn by remember { mutableStateOf(false) }
+ LaunchedEffect(settings.floatingBubbleEnabled) {
+  if (settings.floatingBubbleEnabled) {
+   bubbleWasOn = true
+   if (AndroidSettings.canDrawOverlays(c)) runCatching { FloatingBubbleService.start(c) } else settingsVm.update { it.copy(floatingBubbleEnabled = false) }
+  } else if (bubbleWasOn) { bubbleWasOn = false; FloatingBubbleService.stop(c) }
+ }
+ val enableBubble = { settingsVm.update { it.copy(floatingBubbleEnabled = true) }; Unit }
+ // The bubble works without the notification permission, so the answer does not matter here.
+ val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { enableBubble() }
+ val askThenEnable = { if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else enableBubble() }
+ val overlayPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (AndroidSettings.canDrawOverlays(c)) askThenEnable() }
+ val toggleBubble: (Boolean) -> Unit = { on ->
+  if (!on) settingsVm.update { it.copy(floatingBubbleEnabled = false) }
+  else if (AndroidSettings.canDrawOverlays(c)) askThenEnable()
+  else overlayPermission.launch(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}")))
+ }
  val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(vm::selectVideo) }
- MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
-  Scaffold(containerColor = Bg, bottomBar = { NavigationBar(containerColor = Panel) {
+ MaterialTheme(colorScheme = if (settings.darkTheme) DarkColors else LightColors) {
+  Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
    NavigationBarItem(selected = route == "home", onClick = { nav.navigate("home") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Accueil") })
    NavigationBarItem(selected = route == "caption", onClick = { nav.navigate("caption") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Edit, null) }, label = { Text("Légende") })
    NavigationBarItem(selected = route == "history", onClick = { nav.navigate("history") { launchSingleTop = true } }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Historique") })
    NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true } }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Réglages") })
   } }) { p -> NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(p)) {
-   composable("home") { Home(s, { picker.launch("video/*") }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
+   composable("home") { Home(s, vm, { picker.launch("video/*") }, { nav.navigate("preview") }, { nav.navigate("caption") }) }
    composable("preview") { Preview(s, { picker.launch("video/*") }, { nav.navigate("caption") }) }
-   composable("caption") { Caption(s, vm, { vm.share(c) }) }
+   composable("caption") { Caption(s, vm, { vm.share(c) { historyVm.record(it) } }) }
    composable("history") { HistoryScreen(historyVm) }
-   composable("settings") { SettingsScreen(settingsVm) }
-  } }
+   composable("settings") { SettingsScreen(settingsVm, toggleBubble) }
+  }
+   // Declared after NavHost: the graph must exist before navigating to a link sent by the bubble.
+   LaunchedEffect(s.linkReceived) { if (s.linkReceived) { nav.navigate("home") { launchSingleTop = true }; vm.linkHandled() } }
+  }
  }
 }
-@Composable private fun Home(s: DraftUiState, import: () -> Unit, preview: () -> Unit, caption: () -> Unit) {
- Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-  Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("REPOST", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold); Text("TikTok Studio", fontSize = 29.sp, fontWeight = FontWeight.Bold); Text("Prépare ta prochaine vidéo.", color = Muted) }; Icon(Icons.Default.AutoAwesome, null, tint = Accent, modifier = Modifier.size(34.dp)) }
-  Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-   Text("Ton contenu, prêt à publier", fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Text("Importe une vidéo de ton téléphone, prévisualise-la et prépare une légende avec tes hashtags.", color = Muted)
+@Composable private fun Home(s: DraftUiState, vm: RepostViewModel, import: () -> Unit, preview: () -> Unit, caption: () -> Unit) {
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+  Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("REPOST", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold); Text("TikTok Studio", fontSize = 29.sp, fontWeight = FontWeight.Bold); Text("Prépare ta prochaine vidéo.", color = MaterialTheme.colorScheme.onSurfaceVariant) }; Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp)) }
+  Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+   Text("Ton contenu, prêt à publier", fontSize = 20.sp, fontWeight = FontWeight.SemiBold); Text("Importe une vidéo de ton téléphone, prévisualise-la et prépare une légende avec tes hashtags.", color = MaterialTheme.colorScheme.onSurfaceVariant)
    Button(onClick = import, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Icon(Icons.Default.VideoLibrary, null); Spacer(Modifier.width(10.dp)); Text("Importer une vidéo") }
    if (s.videoUri != null) OutlinedButton(onClick = preview, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PlayCircle, null); Spacer(Modifier.width(8.dp)); Text("Prévisualiser la vidéo") }
   } }
-  Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("En 3 étapes", fontWeight = FontWeight.Bold); Step("01", "Importe ta vidéo"); Step("02", "Ajoute ta légende & tes tags"); Step("03", "Ouvre TikTok pour finaliser le post"); Text("La publication reste sous ton contrôle.", color = Muted, fontSize = 12.sp) } }
-  OutlinedButton(onClick = caption, modifier = Modifier.fillMaxWidth()) { Text("Préparer la légende", color = Accent); Icon(Icons.Default.ArrowForward, null, tint = Accent) }; s.notice?.let { Text(it, color = Accent) }
+  LinkCard(s, vm)
+  Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("En 3 étapes", fontWeight = FontWeight.Bold); Step("01", "Importe ta vidéo"); Step("02", "Ajoute ta légende & tes tags"); Step("03", "Ouvre TikTok pour finaliser le post"); Text("La publication reste sous ton contrôle.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) } }
+  OutlinedButton(onClick = caption, modifier = Modifier.fillMaxWidth()) { Text("Préparer la légende", color = MaterialTheme.colorScheme.primary); Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.primary) }; s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
-@Composable private fun Step(n: String, t: String) { Row(verticalAlignment = Alignment.CenterVertically) { Text(n, color = Accent, fontWeight = FontWeight.Bold); Spacer(Modifier.width(14.dp)); Text(t) } }
+@Composable private fun LinkCard(s: DraftUiState, vm: RepostViewModel) {
+ val uriHandler = LocalUriHandler.current
+ Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Text("Lien TikTok", fontWeight = FontWeight.Bold)
+  OutlinedTextField(value = s.link, onValueChange = vm::setLink, label = { Text("Colle un lien TikTok") }, singleLine = true, isError = s.linkError != null, supportingText = s.linkError?.let { e -> { Text(e) } }, modifier = Modifier.fillMaxWidth(), colors = fields())
+  OutlinedButton(onClick = vm::checkLink, modifier = Modifier.fillMaxWidth()) { Text("Vérifier le lien") }
+  s.validLink?.let { url ->
+   Text("Lien valide : $url", color = MaterialTheme.colorScheme.primary)
+   Text("L'import direct depuis un lien n'est pas disponible. Ouvre la vidéo dans TikTok, puis importe ton fichier depuis le téléphone. Ne republie que tes vidéos ou celles que tu as le droit de réutiliser.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+   TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text("Ouvrir dans TikTok") }
+  }
+ } }
+}
+@Composable private fun Step(n: String, t: String) { Row(verticalAlignment = Alignment.CenterVertically) { Text(n, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); Spacer(Modifier.width(14.dp)); Text(t) } }
 @Composable private fun Preview(s: DraftUiState, import: () -> Unit, caption: () -> Unit) {
  Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
   Text("Aperçu vidéo", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-  if (s.videoUri != null) AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp)))
-  else Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = Muted) } }
+  if (s.videoUri != null) key(s.videoUri) { AndroidView(factory = { ctx -> VideoView(ctx).apply { setVideoURI(s.videoUri); setOnPreparedListener { it.isLooping = true; start() } } }, modifier = Modifier.fillMaxWidth().height(430.dp).background(Color.Black, RoundedCornerShape(20.dp))) }
+  else Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth().height(300.dp)) { Box(contentAlignment = Alignment.Center) { Text("Aucune vidéo sélectionnée", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
   Button(onClick = import, modifier = Modifier.fillMaxWidth()) { Text("Choisir une vidéo") }; Button(onClick = caption, modifier = Modifier.fillMaxWidth(), enabled = s.videoUri != null) { Text("Continuer vers la légende") }
  }
 }
 @Composable private fun Caption(s: DraftUiState, vm: RepostViewModel, share: () -> Unit) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-  Text("Ta légende", fontSize = 28.sp, fontWeight = FontWeight.Bold); Text("Écris ton texte, puis ajuste les hashtags.", color = Muted)
+  Text("Ta légende", fontSize = 28.sp, fontWeight = FontWeight.Bold); Text("Écris ton texte, puis ajuste les hashtags.", color = MaterialTheme.colorScheme.onSurfaceVariant)
   OutlinedTextField(value = s.caption, onValueChange = vm::setCaption, label = { Text("Légende") }, modifier = Modifier.fillMaxWidth(), minLines = 4, colors = fields())
   OutlinedTextField(value = s.hashtags, onValueChange = vm::setHashtags, label = { Text("Hashtags") }, modifier = Modifier.fillMaxWidth(), minLines = 3, colors = fields())
-  Text("${s.caption.length + s.hashtags.length} caractères (estimation)", color = Muted, fontSize = 12.sp)
+  Text("${s.caption.length + s.hashtags.length} caractères (estimation)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
   Button(onClick = share, enabled = s.videoUri != null, modifier = Modifier.fillMaxWidth().height(54.dp)) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text("Continuer vers TikTok") }
-  Text("TikTok peut ne pas reprendre automatiquement la légende. Vérifie le contenu avant publication.", color = Muted, fontSize = 12.sp); s.notice?.let { Text(it, color = Accent) }
+  Text("TikTok peut ne pas reprendre automatiquement la légende. Vérifie le contenu avant publication.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp); s.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
  }
 }
-@Composable private fun fields() = OutlinedTextFieldDefaults.colors(focusedBorderColor = Accent, unfocusedBorderColor = Color(0xFF343B49), focusedLabelColor = Accent, cursorColor = Accent)
+@Composable private fun fields() = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline, focusedLabelColor = MaterialTheme.colorScheme.primary, cursorColor = MaterialTheme.colorScheme.primary)

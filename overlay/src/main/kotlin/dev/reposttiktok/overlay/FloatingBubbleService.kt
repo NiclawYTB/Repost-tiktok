@@ -1,12 +1,21 @@
 package dev.reposttiktok.overlay
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -17,14 +26,15 @@ import android.widget.TextView
 import android.widget.Toast
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import com.reposttiktok.core.validation.TikTokUrlValidator
 import kotlin.math.abs
 
 /**
  * Opt-in overlay entry point. The host app must start/stop this service from its
  * settings screen after checking Settings.canDrawOverlays().
  *
- * The app's main activity should handle ACTION_PREPARE_LINK below and route the
- * URL into its existing link-preparation flow.
+ * The launcher activity receives ACTION_PREPARE_LINK with EXTRA_TIKTOK_URL.
+ * Runs as a foreground service so the bubble survives when the app is in background.
  */
 class FloatingBubbleService : Service() {
     private lateinit var windowManager: WindowManager
@@ -36,9 +46,13 @@ class FloatingBubbleService : Service() {
     private var startX = 0
     private var startY = 0
     private var dragged = false
+    private var bubbleDownAt = 0L
+    private var panelClosedAt = 0L
 
     override fun onCreate() {
         super.onCreate()
+        // Must come first: a foreground service that stops without this call crashes the app.
+        goForeground()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -56,12 +70,33 @@ class FloatingBubbleService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+    private fun goForeground() {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Bulle flottante", NotificationManager.IMPORTANCE_LOW),
+        )
+        val hide = PendingIntent.getService(
+            this, 0, Intent(this, FloatingBubbleService::class.java).setAction(ACTION_HIDE),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val open = packageManager.getLaunchIntentForPackage(packageName)
+            ?.let { PendingIntent.getActivity(this, 1, it, PendingIntent.FLAG_IMMUTABLE) }
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_share)
+            .setContentTitle("Bulle Repost TikTok active")
+            .setContentText("Touche la bulle pour coller un lien.")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Masquer", hide).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
 
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
-        width, height, overlayType(),
+        width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT,
@@ -94,6 +129,7 @@ class FloatingBubbleService : Service() {
                     downX = event.rawX; downY = event.rawY
                     startX = bubbleParams.x; startY = bubbleParams.y
                     dragged = false
+                    bubbleDownAt = SystemClock.uptimeMillis()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -109,7 +145,8 @@ class FloatingBubbleService : Service() {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putInt("bubble_x", bubbleParams.x)
                         .putInt("bubble_y", bubbleParams.y).apply()
-                    if (!dragged) showPanel()
+                    // The same tap may already have closed the panel as an outside touch.
+                    if (!dragged && panelClosedAt < bubbleDownAt - 150) showPanel()
                     true
                 }
                 else -> false
@@ -125,7 +162,18 @@ class FloatingBubbleService : Service() {
             removePanel()
             return
         }
-        val root = LinearLayout(this).apply {
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    removePanel()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            setOnTouchListener { _, event ->
+                if (event.action == MotionEvent.ACTION_OUTSIDE) { removePanel(); true } else false
+            }
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(16))
             background = GradientDrawable().apply {
@@ -144,7 +192,7 @@ class FloatingBubbleService : Service() {
             hint = "Lien TikTok"
             setHintTextColor(Color.LTGRAY)
             setTextColor(Color.WHITE)
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(90, 210, 190))
         }
@@ -159,15 +207,16 @@ class FloatingBubbleService : Service() {
             else Toast.makeText(this, "Presse-papiers vide", Toast.LENGTH_SHORT).show()
         })
         root.addView(actionButton("Continuer") {
-            val url = input.text.toString().trim()
-            if (!TikTokUrlValidator.isValid(url)) {
+            val result = TikTokUrlValidator.validate(input.text.toString())
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (result !is TikTokUrlValidator.Result.Valid) {
                 Toast.makeText(this, "Lien TikTok invalide ou vide", Toast.LENGTH_SHORT).show()
-            } else {
+            } else if (launch != null) {
                 removePanel()
-                val intent = Intent(ACTION_PREPARE_LINK).apply {
-                    data = android.net.Uri.parse("reposttiktok://prepare")
-                    putExtra(EXTRA_TIKTOK_URL, url)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val intent = launch.apply {
+                    action = ACTION_PREPARE_LINK
+                    putExtra(EXTRA_TIKTOK_URL, result.normalized)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
                 runCatching { startActivity(intent) }
                     .onFailure { Toast.makeText(this, "Impossible d'ouvrir Repost-tiktok", Toast.LENGTH_SHORT).show() }
@@ -177,7 +226,9 @@ class FloatingBubbleService : Service() {
         val panelParams = params(dp(300), WindowManager.LayoutParams.WRAP_CONTENT).apply {
             x = dp(12)
             y = bubbleParams.y.coerceAtLeast(dp(20))
-            flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         }
         panel = root
         runCatching { windowManager.addView(root, panelParams) }
@@ -192,6 +243,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun removePanel() {
+        if (panel != null) panelClosedAt = SystemClock.uptimeMillis()
         panel?.let { runCatching { windowManager.removeView(it) } }
         panel = null
     }
@@ -216,5 +268,16 @@ class FloatingBubbleService : Service() {
         const val EXTRA_TIKTOK_URL = "dev.reposttiktok.extra.TIKTOK_URL"
         const val ACTION_HIDE = "dev.reposttiktok.action.HIDE_BUBBLE"
         const val PREFS = "floating_bubble"
+        private const val CHANNEL = "floating_bubble"
+        private const val NOTIFICATION_ID = 1
+
+        /** Call only while the app is visible and Settings.canDrawOverlays() is true. */
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, FloatingBubbleService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, FloatingBubbleService::class.java))
+        }
     }
 }

@@ -10,7 +10,7 @@ import com.niclaw.reposttiktok.core.caption.HashtagComposer
 import com.niclaw.reposttiktok.core.model.*
 
 @Composable
-fun SettingsScreen(vm: SettingsViewModel) {
+fun SettingsScreen(vm: SettingsViewModel, onBubbleToggle: (Boolean) -> Unit) {
     val settings by vm.settings.collectAsState()
     var tagInput by remember { mutableStateOf("") }
     var editIndex by remember { mutableIntStateOf(-1) }
@@ -50,7 +50,8 @@ fun SettingsScreen(vm: SettingsViewModel) {
         item { Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Préférences", style = MaterialTheme.typography.titleLarge)
             SettingSwitch("Thème sombre", settings.darkTheme) { vm.update { s -> s.copy(darkTheme = it) } }
-            SettingSwitch("Bulle flottante activée", settings.floatingBubbleEnabled) { vm.update { s -> s.copy(floatingBubbleEnabled = it) } }
+            SettingSwitch("Bulle flottante activée", settings.floatingBubbleEnabled, onBubbleToggle)
+            Text("La bulle s'affiche par-dessus les autres applis pour coller un lien TikTok. Android te demandera l'autorisation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("À l'ouverture")
             OpenBehavior.entries.forEach { option ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
