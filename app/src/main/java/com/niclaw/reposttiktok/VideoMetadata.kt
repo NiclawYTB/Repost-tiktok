@@ -36,11 +36,13 @@ object VideoMetadataReader {
         val mime = runCatching { resolver.getType(uri) }.getOrNull()
         val media = MediaMetadataRetriever()
         val details = runCatching {
-            media.setDataSource(resolver.openFileDescriptor(uri, "r")?.fileDescriptor)
-            val duration = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            val width = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-            val height = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            Triple(duration, width, height)
+            resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                media.setDataSource(descriptor.fileDescriptor)
+                val duration = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                val width = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                val height = media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                Triple(duration, width, height)
+            }
         }.getOrNull()
         runCatching { media.release() }
         return VideoMetadata(name, size, details?.first, details?.second, details?.third, mime)
