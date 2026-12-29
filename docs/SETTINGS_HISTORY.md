@@ -1,22 +1,24 @@
 # Module Paramètres & Historique
 
-Implémenté sur la branche `feature/settings-history`.
+Développé sur la branche `feature/settings-history`. Le projet reste un shell Android initial : le module vidéo et le service de bulle ne sont pas inclus ni modifiés.
 
 ## Paramètres
 - Hashtags ajout/suppression/modification, activation individuelle, normalisation et anti-doublons insensibles à la casse.
-- Aperçu d'une légende avec les tags activés; le composeur évite d'ajouter un hashtag déjà présent dans la légende.
-- Préférences persistées avec Preferences DataStore : thème sombre, switch d'activation souhaitée de la bulle, destination d'ouverture, politique d'import et nettoyage des temporaires.
+- Aperçu basé sur la légende par défaut et les tags actifs; le composeur évite d'ajouter un hashtag déjà présent.
+- Légende par défaut et mode d'insertion (dans la légende ou section séparée modifiable).
+- Preferences DataStore : thème clair/sombre, préférence d'activation de la bulle, destination d'ouverture, politique d'import, nettoyage des temporaires.
 - Réinitialisation avec dialogue de confirmation.
-- Le réglage de bulle ne démarre/arrête pas de service : l'agent overlay doit observer la préférence et gérer les permissions Android.
+- Le réglage de bulle ne démarre/arrête pas de service : le module overlay doit observer la préférence et gérer les permissions Android.
+- Le mode d'import et le nettoyage sont des préférences d'intention; aucun traitement de fichier n'est exécuté par cet écran.
 
 ## Historique
 Room stocke heure epoch, nom du fichier, légende, hashtags, état, erreur et lien publié optionnel.
 Statuts enum : PREPARED, SENT_TO_TIKTOK, AWAITING_CONFIRMATION, PUBLISHED, FAILED.
-L'UI liste les entrées, affiche les détails, copie une ancienne légende, supprime une entrée ou efface la base avec confirmation. La liste reste vide jusqu'à ce qu'un module de traitement appelle HistoryRepository.record(...). Aucun faux historique ou succès n'est créé automatiquement.
+L'UI liste les entrées, affiche les détails, copie une ancienne légende, supprime une entrée ou efface la base avec confirmation. La liste reste vide jusqu'à ce qu'un module de traitement appelle HistoryViewModel.record(...). Aucun faux historique ou succès n'est créé automatiquement.
 
-Exemple d'enregistrement après préparation :
+Exemple :
 ```kotlin
-historyRepository.record(
+historyViewModel.record(
     HistoryEntry(
         timestamp = System.currentTimeMillis(),
         videoFileName = draft.fileName,
@@ -26,14 +28,18 @@ historyRepository.record(
     )
 )
 ```
-Mettre le statut à PUBLISHED uniquement à réception d'une confirmation réelle du fournisseur de publication. Ne pas mettre de tokens ni de mots de passe dans HistoryEntry.
+Utiliser `updateOutcome` pour les états de progression/échec. `confirmPublished` doit être appelé uniquement après une vraie confirmation TikTok. Aucun mot de passe ni jeton ne doit être enregistré.
 
 ## Build & tests
-Depuis la racine du dépôt, avec JDK 17 et Android SDK 35 configuré :
+CI GitHub Actions : `.github/workflows/android-ci.yml` configure JDK 17 et SDK Android 35, exécute les tests JVM puis assemble l'APK debug avec Gradle 8.13. En local :
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+gradle :app:testDebugUnitTest :app:assembleDebug
 ```
-Un wrapper Gradle n'est pas encore inclus; générer/ajouter le wrapper dans Android Studio ou avec `gradle wrapper` avant la commande. Les tests JVM couvrent le composeur de hashtags. Les tests de persistance Room/DataStore et l'exécution Android doivent encore être faits sur un environnement équipé du SDK.
+Le wrapper Gradle n'est pas encore commité. Tests actuels : validation, dédoublonnage et composition des hashtags. Room/DataStore demandent encore des tests de persistance dédiés.
 
 ## Limites d'intégration
-Le dépôt initial était vide de projet Android; ce commit introduit une base applicative minimale pour permettre le développement et l'intégration. L'écran principal, la bulle et l'import/traitement média restent hors de ce module. Le thème est défini en dark palette pour ce shell; l'option darkTheme est persistée et doit être consommée par le thème global lors de l'intégration.
+- Le thème clair/sombre est maintenant appliqué dans le shell.
+- Les écrans Paramètres/Historique sont navigables depuis l'activité shell.
+- L'agent vidéo doit injecter les opérations dans l'historique et utiliser le composeur de légende.
+- La bulle doit réagir à `floatingBubbleEnabled`; aucun service n'est démarré par le module.
+- L'application est un shell settings/history, pas encore l'expérience de repost complète.
