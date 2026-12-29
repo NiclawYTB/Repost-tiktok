@@ -13,6 +13,9 @@ Voir [docs/SETTINGS_HISTORY.md](docs/SETTINGS_HISTORY.md) pour les fonctionnalit
 - Chaque push lance aussi ce build sur GitHub Actions ; l'APK debug est dans les artefacts du run.
 - Release : le même run contient `repost-tiktok-release`, signé si les secrets `KEYSTORE_BASE64` et `KEYSTORE_PASSWORD` existent dans le dépôt, non signé sinon. Ne jamais commiter la clé.
 
+## Version légère (`light/`)
+Même appli, même signature, écrans refaits sans Compose ni AndroidX. `light/build.sh` produit l'APK signé sans Gradle, avec les modules `:overlay`, `:url-validator`, `:link-resolver` et `:media-policy`. C'est la version installée sur le téléphone. Augmenter `versionCode` dans `light/AndroidManifest.xml` à chaque envoi.
+
 ## Modules
 - `:app` : écrans Compose, réglages, historique, partage vers TikTok
 - `:overlay` : bulle flottante (voir [overlay/README.md](overlay/README.md))

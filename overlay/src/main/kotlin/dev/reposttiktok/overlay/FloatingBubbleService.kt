@@ -71,7 +71,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun goForeground() {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL, "Bulle flottante", NotificationManager.IMPORTANCE_LOW),
         )
         val hide = PendingIntent.getService(
